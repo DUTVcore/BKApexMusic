@@ -2,9 +2,9 @@
 __pycache__/
 *.pyc
 venv/
-.env
 
-# Google credentials
+# Environment & Credentials
+.env
 credentials/
 *.json
 
@@ -12,10 +12,3 @@ credentials/
 .DS_Store
 .vscode/
 .idea/
-
-.env
-credentials/
-*.json
-venv/
-__pycache__/
-*.pyc
