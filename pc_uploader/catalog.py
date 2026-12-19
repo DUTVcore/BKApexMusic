@@ -1,0 +1,139 @@
+"""Quản lý `catalog.json` - file chỉ mục kho nhạc nằm trong folder Drive.
+
+App Flutter chỉ cần đọc file này để hiển thị toàn bộ kho nhạc mà không phải
+quét lại cả folder. Cấu trúc:
+
+{
+  "version": 1,
+  "updated_at": "2026-11-06T10:00:00+00:00",
+  "songs": [
+    {
+      "id": "youtube:dQw4w9WgXcQ",      # khóa duy nhất, dùng để chống trùng
+      "title": "...",
+      "artist": "...",
+      "duration": 213,                  # giây, có thể null
+      "source": "youtube",              # youtube | tiktok | soundcloud | drive
+      "source_url": "https://...",
+      "thumbnail_url": "https://...",
+      "drive_file_id": "...",
+      "file_name": "Artist - Title.mp3",
+      "size": 5123456,
+      "added_at": "2026-11-06T10:00:00+00:00"
+    }
+  ]
+}
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from drive_client import DriveClient
+
+log = logging.getLogger(__name__)
+
+CATALOG_NAME = "catalog.json"
+CATALOG_VERSION = 1
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+class Catalog:
+    def __init__(self, drive: DriveClient, cache_path: Path):
+        self.drive = drive
+        self.cache_path = cache_path
+        self.file_id: str | None = None
+        self.songs: list[dict[str, Any]] = []
+        self._ids: set[str] = set()
+
+    # ------------------------------------------------------------- load/save
+    def load(self) -> "Catalog":
+        self.file_id = self.drive.find_file(CATALOG_NAME)
+        data: dict[str, Any] = {}
+        if self.file_id:
+            try:
+                data = self.drive.download_json(self.file_id)
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                log.error("catalog.json trên Drive bị hỏng (%s) - sẽ dựng lại bằng lệnh sync", exc)
+                data = {}
+        self.songs = list(data.get("songs", []))
+        self._ids = {s["id"] for s in self.songs if "id" in s}
+        log.info("Catalog hiện có %d bài", len(self.songs))
+        return self
+
+    def save(self) -> None:
+        payload = {
+            "version": CATALOG_VERSION,
+            "updated_at": now_iso(),
+            "songs": self.songs,
+        }
+        self.file_id = self.drive.upload_json(CATALOG_NAME, payload, self.file_id)
+        self.cache_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+    # ----------------------------------------------------------------- query
+    def has(self, song_id: str) -> bool:
+        return song_id in self._ids
+
+    def add(self, entry: dict[str, Any]) -> None:
+        if entry["id"] in self._ids:
+            return
+        entry.setdefault("added_at", now_iso())
+        self.songs.append(entry)
+        self._ids.add(entry["id"])
+
+    # ------------------------------------------------------------------ sync
+    def sync_with_drive(self) -> tuple[int, int]:
+        """Đồng bộ catalog với file thực tế trong folder Drive.
+
+        - Xóa khỏi catalog các bài mà file trên Drive đã bị xóa.
+        - Thêm vào catalog các file mp3 bạn tự kéo thả lên Drive bằng tay.
+
+        Trả về (số bài thêm, số bài xóa).
+        """
+        drive_files = {f["id"]: f for f in self.drive.list_audio_files()}
+
+        before = len(self.songs)
+        self.songs = [s for s in self.songs if s.get("drive_file_id") in drive_files]
+        removed = before - len(self.songs)
+        self._ids = {s["id"] for s in self.songs}
+
+        known_file_ids = {s.get("drive_file_id") for s in self.songs}
+        added = 0
+        for file_id, f in drive_files.items():
+            if file_id in known_file_ids:
+                continue
+            props = f.get("appProperties") or {}
+            name = f.get("name", "")
+            stem = name.rsplit(".", 1)[0] if "." in name else name
+            artist, title = "", stem
+            if " - " in stem:
+                artist, title = stem.split(" - ", 1)
+            entry = {
+                "id": props.get("apex_id") or f"drive:{file_id}",
+                "title": title.strip(),
+                "artist": artist.strip(),
+                "duration": None,
+                "source": props.get("source", "drive"),
+                "source_url": None,
+                "thumbnail_url": None,
+                "drive_file_id": file_id,
+                "file_name": name,
+                "size": int(f["size"]) if f.get("size") else None,
+                "added_at": f.get("createdTime") or now_iso(),
+            }
+            if entry["id"] in self._ids:
+                # Cùng 1 bài nhưng upload trùng 2 lần -> giữ bản đang có trong catalog
+                log.warning("Bỏ qua file trùng trên Drive: %s", name)
+                continue
+            self.add(entry)
+            added += 1
+
+        return added, removed
