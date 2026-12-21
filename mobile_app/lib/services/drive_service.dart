@@ -10,6 +10,8 @@ import '../models/song.dart';
 
 class DriveService {
   static const String defaultFolderId = '1QMCc9RfdJ-uz0XnK5BAU1yQ0e-Jue5ay';
+  static const String serverClientId =
+      '499768808552-hrco91atebfjncel7vc242osokrfe92g.apps.googleusercontent.com';
   static const String _prefFolderKey = 'drive_folder_id';
   static const String _driveScope = 'https://www.googleapis.com/auth/drive.readonly';
   static const List<String> _scopes = <String>[_driveScope];
@@ -21,7 +23,7 @@ class DriveService {
 
   Future<void> _ensureInitialized() async {
     if (_initialized) return;
-    await _googleSignIn.initialize();
+    await _googleSignIn.initialize(serverClientId: serverClientId);
     _initialized = true;
   }
 

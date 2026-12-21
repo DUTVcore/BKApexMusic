@@ -68,9 +68,10 @@ jobs:
       - name: Print signing SHA-1 for Google Cloud Console
         working-directory: mobile_app
         run: |
-          if [ -f "$HOME/.android/debug.keystore" ]; then
-            keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1|SHA256" || true
-          fi
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          SHA1=$(keytool -printcert -jarfile "$APK" | grep -m1 "SHA1:" | awk '{print $2}')
+          echo "APK SHA-1: $SHA1"
+          echo "::notice title=Android Signing SHA-1::SHA1=$SHA1"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
