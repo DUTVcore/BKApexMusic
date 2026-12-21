@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 
 import '../models/song.dart';
 import 'drive_service.dart';
@@ -17,12 +19,21 @@ class MusicPlayerController extends ChangeNotifier {
   bool isLoadingTrack = false;
   String? errorMessage;
 
+  // Sleep timer
+  Timer? _sleepTimer;
+  DateTime? sleepEndTime;
+  bool stopAfterCurrentTrack = false;
+
   final Random _random = Random();
 
   MusicPlayerController(this.drive) {
     player.playerStateStream.listen((state) {
       if (state.processingState == ProcessingState.completed) {
-        if (isRepeat) {
+        if (stopAfterCurrentTrack) {
+          stopAfterCurrentTrack = false;
+          player.pause();
+          player.seek(Duration.zero);
+        } else if (isRepeat) {
           player.seek(Duration.zero);
           player.play();
         } else {
@@ -35,6 +46,43 @@ class MusicPlayerController extends ChangeNotifier {
 
   bool get isPlaying => player.playing;
 
+  String? get sleepLabel {
+    if (stopAfterCurrentTrack) return 'Hết bài';
+    if (sleepEndTime == null) return null;
+    final rem = sleepEndTime!.difference(DateTime.now());
+    if (rem.isNegative) return null;
+    final mins = rem.inMinutes + 1;
+    return '${mins}p';
+  }
+
+  void setSleepMinutes(int? minutes, {bool endOfTrack = false}) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    sleepEndTime = null;
+    stopAfterCurrentTrack = endOfTrack;
+    if (minutes != null && minutes > 0) {
+      sleepEndTime = DateTime.now().add(Duration(minutes: minutes));
+      _sleepTimer = Timer(Duration(minutes: minutes), () {
+        sleepEndTime = null;
+        player.pause();
+        notifyListeners();
+      });
+    }
+    notifyListeners();
+  }
+
+  MediaItem _mediaItemFor(Song song) {
+    return MediaItem(
+      id: song.driveFileId,
+      album: 'BKApexMusic',
+      title: song.title,
+      artist: song.displayArtist,
+      artUri: song.thumbnailUrl != null && song.thumbnailUrl!.isNotEmpty
+          ? Uri.tryParse(song.thumbnailUrl!)
+          : null,
+    );
+  }
+
   Future<void> playSong(Song song, {List<Song>? fromQueue}) async {
     if (fromQueue != null) {
       queue = List<Song>.from(fromQueue);
@@ -45,13 +93,18 @@ class MusicPlayerController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final tag = _mediaItemFor(song);
       final cached = await drive.cachedFileFor(song.driveFileId);
       if (await cached.exists() && await cached.length() > 0) {
-        await player.setFilePath(cached.path);
+        await player.setAudioSource(AudioSource.file(cached.path, tag: tag));
       } else {
         final headers = await drive.authHeaders();
         await player.setAudioSource(
-          AudioSource.uri(drive.mediaUri(song.driveFileId), headers: headers),
+          AudioSource.uri(
+            drive.mediaUri(song.driveFileId),
+            headers: headers,
+            tag: tag,
+          ),
         );
       }
       await player.play();
@@ -111,6 +164,7 @@ class MusicPlayerController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _sleepTimer?.cancel();
     player.dispose();
     super.dispose();
   }

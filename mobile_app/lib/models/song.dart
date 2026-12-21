@@ -50,3 +50,37 @@ class Song {
     return '${(size! / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 }
+
+class MusicPlaylist {
+  final String id;
+  final String name;
+  final List<String> songIds;
+
+  const MusicPlaylist({
+    required this.id,
+    required this.name,
+    required this.songIds,
+  });
+
+  factory MusicPlaylist.fromJson(Map<String, dynamic> json) {
+    return MusicPlaylist(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? 'Playlist').toString(),
+      songIds: (json['song_ids'] as List<dynamic>? ?? <dynamic>[])
+          .map((e) => e.toString())
+          .toList(),
+    );
+  }
+}
+
+class CatalogData {
+  final List<Song> songs;
+  final Set<String> favorites;
+  final List<MusicPlaylist> playlists;
+
+  const CatalogData({
+    required this.songs,
+    this.favorites = const <String>{},
+    this.playlists = const <MusicPlaylist>[],
+  });
+}

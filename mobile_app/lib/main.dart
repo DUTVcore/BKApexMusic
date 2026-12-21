@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 
 import 'models/song.dart';
 import 'services/drive_service.dart';
 import 'services/player_controller.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await JustAudioBackground.init(
+    androidNotificationChannelId: 'com.dutvcore.bkapexmusic.channel.audio',
+    androidNotificationChannelName: 'BKApexMusic Playback',
+    androidNotificationOngoing: true,
+  );
   runApp(const BKApexMusicApp());
 }
 
@@ -50,14 +56,17 @@ class _HomeShellState extends State<HomeShell> {
 
   bool _checkingAuth = true;
   bool _loadingSongs = false;
+  bool _downloadingAll = false;
   String? _error;
 
   List<Song> _songs = <Song>[];
+  Set<String> _favorites = <String>{};
+  List<MusicPlaylist> _playlists = <MusicPlaylist>[];
   Set<String> _cachedIds = <String>{};
   final Set<String> _downloadingIds = <String>{};
 
   String _search = '';
-  String _filter = 'all'; // all | offline | youtube | drive
+  String _filter = 'all'; // all | favorites | offline | youtube | drive | pl:...
 
   @override
   void initState() {
@@ -114,10 +123,12 @@ class _HomeShellState extends State<HomeShell> {
       _error = null;
     });
     try {
-      final songs = await _drive.fetchSongs();
+      final catalog = await _drive.fetchCatalog();
       final cached = await _drive.listCachedFileIds();
       setState(() {
-        _songs = songs;
+        _songs = catalog.songs;
+        _favorites = catalog.favorites;
+        _playlists = catalog.playlists;
         _cachedIds = cached;
       });
     } catch (e) {
@@ -148,6 +159,34 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  Future<void> _downloadAllOffline() async {
+    if (_downloadingAll) return;
+    final missing = _songs.where((s) => !_cachedIds.contains(s.driveFileId)).toList();
+    if (missing.isEmpty) {
+      _showSnack('Tất cả bài hát đã có sẵn offline rồi!');
+      return;
+    }
+    setState(() => _downloadingAll = true);
+    int ok = 0;
+    try {
+      for (final song in missing) {
+        setState(() => _downloadingIds.add(song.driveFileId));
+        try {
+          await _drive.downloadForOffline(song);
+          _cachedIds.add(song.driveFileId);
+          ok++;
+        } finally {
+          if (mounted) setState(() => _downloadingIds.remove(song.driveFileId));
+        }
+      }
+      _showSnack('Đã tải offline xong $ok/${missing.length} bài!');
+    } catch (e) {
+      _showSnack('Lỗi tải hàng loạt: $e');
+    } finally {
+      if (mounted) setState(() => _downloadingAll = false);
+    }
+  }
+
   void _showSnack(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -155,12 +194,14 @@ class _HomeShellState extends State<HomeShell> {
 
   Future<void> _openSettingsDialog() async {
     final currentId = await _drive.getFolderId();
+    final cacheBytes = await _drive.totalCacheBytes();
+    final cacheMb = (cacheBytes / (1024 * 1024)).toStringAsFixed(1);
     final ctrl = TextEditingController(text: currentId);
     if (!mounted) return;
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Cấu hình Google Drive'),
+        title: const Text('Cài đặt & Bộ nhớ Offline'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -176,6 +217,43 @@ class _HomeShellState extends State<HomeShell> {
                 labelText: 'Google Drive Folder ID',
                 border: OutlineInputBorder(),
               ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Cache offline: ${_cachedIds.length}/${_songs.length} bài ($cacheMb MB)',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _downloadingAll
+                        ? null
+                        : () {
+                            Navigator.pop(ctx, false);
+                            _downloadAllOffline();
+                          },
+                    icon: const Icon(Icons.download_rounded, size: 18),
+                    label: const Text('Tải tất cả'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _cachedIds.isEmpty
+                        ? null
+                        : () async {
+                            await _drive.clearAllCache();
+                            if (mounted) setState(() => _cachedIds.clear());
+                            if (ctx.mounted) Navigator.pop(ctx, false);
+                            _showSnack('Đã xóa toàn bộ bộ nhớ offline');
+                          },
+                    icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
+                    label: const Text('Xóa cache', style: TextStyle(color: Colors.redAccent)),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -210,9 +288,14 @@ class _HomeShellState extends State<HomeShell> {
   List<Song> get _filteredSongs {
     final q = _search.trim().toLowerCase();
     return _songs.where((s) {
+      if (_filter == 'favorites' && !_favorites.contains(s.id)) return false;
       if (_filter == 'offline' && !_cachedIds.contains(s.driveFileId)) return false;
       if (_filter == 'youtube' && s.source != 'youtube') return false;
       if (_filter == 'drive' && s.source != 'drive') return false;
+      if (_filter.startsWith('pl:')) {
+        final pl = _playlists.where((p) => p.id == _filter).firstOrNull;
+        if (pl == null || !pl.songIds.contains(s.id)) return false;
+      }
       if (q.isEmpty) return true;
       return s.title.toLowerCase().contains(q) || s.artist.toLowerCase().contains(q);
     }).toList();
@@ -247,7 +330,7 @@ class _HomeShellState extends State<HomeShell> {
           ),
           IconButton(
             icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Cài đặt',
+            tooltip: 'Cài đặt & Offline',
             onPressed: _openSettingsDialog,
           ),
         ],
@@ -278,7 +361,9 @@ class _HomeShellState extends State<HomeShell> {
               padding: const EdgeInsets.symmetric(horizontal: 14),
               children: [
                 _buildChip('Tất cả (${_songs.length})', 'all'),
+                if (_favorites.isNotEmpty) _buildChip('♥ Yêu thích (${_favorites.length})', 'favorites'),
                 _buildChip('Offline (${_cachedIds.length})', 'offline'),
+                ..._playlists.map((p) => _buildChip('📂 ${p.name} (${p.songIds.length})', p.id)),
                 _buildChip('YouTube', 'youtube'),
                 _buildChip('Drive', 'drive'),
               ],
@@ -522,6 +607,45 @@ class _FullPlayerSheet extends StatelessWidget {
     return '$m:$s';
   }
 
+  void _pickSleepTimer(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF141824),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text('⏱ Hẹn giờ tắt nhạc', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            ListTile(
+              title: const Text('Tắt hẹn giờ'),
+              onTap: () {
+                player.setSleepMinutes(null);
+                Navigator.pop(ctx);
+              },
+            ),
+            for (final mins in [15, 30, 60])
+              ListTile(
+                title: Text('Sau $mins phút'),
+                onTap: () {
+                  player.setSleepMinutes(mins);
+                  Navigator.pop(ctx);
+                },
+              ),
+            ListTile(
+              title: const Text('Dừng sau khi hết bài hiện tại'),
+              onTap: () {
+                player.setSleepMinutes(null, endOfTrack: true);
+                Navigator.pop(ctx);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -530,6 +654,7 @@ class _FullPlayerSheet extends StatelessWidget {
         final song = player.currentSong;
         if (song == null) return const SizedBox.shrink();
         final cached = isCached(song.driveFileId);
+        final sleepLabel = player.sleepLabel;
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
@@ -637,10 +762,23 @@ class _FullPlayerSheet extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 10),
-                TextButton.icon(
-                  onPressed: () => onToggleOffline(song),
-                  icon: Icon(cached ? Icons.offline_pin_rounded : Icons.download_rounded),
-                  label: Text(cached ? 'Đã lưu offline trên máy' : 'Tải về để nghe offline'),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => onToggleOffline(song),
+                      icon: Icon(cached ? Icons.offline_pin_rounded : Icons.download_rounded),
+                      label: Text(cached ? 'Đã lưu offline' : 'Tải offline'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _pickSleepTimer(context),
+                      icon: Icon(
+                        Icons.bedtime_outlined,
+                        color: sleepLabel != null ? const Color(0xFF10B981) : null,
+                      ),
+                      label: Text(sleepLabel != null ? 'Hẹn giờ: $sleepLabel' : 'Hẹn giờ ngủ'),
+                    ),
+                  ],
                 ),
               ],
             ),

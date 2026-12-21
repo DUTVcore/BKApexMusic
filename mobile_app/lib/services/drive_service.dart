@@ -77,9 +77,8 @@ class DriveService {
     );
   }
 
-  /// Đọc danh sách bài hát từ `catalog.json` trong folder Drive.
-  /// Nếu chưa có `catalog.json` thì tự quét trực tiếp các file audio trong folder.
-  Future<List<Song>> fetchSongs() async {
+  /// Đọc danh sách bài hát, yêu thích và playlist từ `catalog.json` trong folder Drive.
+  Future<CatalogData> fetchCatalog() async {
     final folderId = await getFolderId();
     final headers = await authHeaders();
 
@@ -96,11 +95,20 @@ class DriveService {
             .toList()
             .reversed
             .toList();
-        return songs;
+        final favs = (decoded['favorites'] as List<dynamic>? ?? <dynamic>[])
+            .map((e) => e.toString())
+            .toSet();
+        final playlists = (decoded['playlists'] as List<dynamic>? ?? <dynamic>[])
+            .whereType<Map<String, dynamic>>()
+            .map(MusicPlaylist.fromJson)
+            .where((p) => p.id.isNotEmpty)
+            .toList();
+        return CatalogData(songs: songs, favorites: favs, playlists: playlists);
       }
     }
 
-    return _listAudioFilesFallback(folderId, headers);
+    final fallback = await _listAudioFilesFallback(folderId, headers);
+    return CatalogData(songs: fallback);
   }
 
   Future<String?> _findCatalogFileId(
@@ -187,6 +195,26 @@ class DriveService {
       }
     }
     return ids;
+  }
+
+  Future<int> totalCacheBytes() async {
+    final dir = await _cacheDir();
+    int total = 0;
+    await for (final entity in dir.list()) {
+      if (entity is File && entity.path.endsWith('.mp3')) {
+        total += await entity.length();
+      }
+    }
+    return total;
+  }
+
+  Future<void> clearAllCache() async {
+    final dir = await _cacheDir();
+    await for (final entity in dir.list()) {
+      if (entity is File) {
+        await entity.delete();
+      }
+    }
   }
 
   Future<File> downloadForOffline(Song song) async {

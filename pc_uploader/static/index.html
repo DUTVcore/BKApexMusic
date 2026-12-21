@@ -355,9 +355,9 @@
 
     .track-row {
       display: grid;
-      grid-template-columns: 40px 48px 1fr 100px 80px 44px;
+      grid-template-columns: 36px 48px 1fr 90px 72px 136px;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       padding: 10px 14px;
       border-radius: 12px;
       background: rgba(23, 28, 43, 0.55);
@@ -445,19 +445,93 @@
       text-align: right;
     }
 
-    .del-btn {
+    .row-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 2px;
+    }
+
+    .icon-btn {
       background: transparent;
       border: none;
       color: var(--text-muted);
-      font-size: 15px;
+      font-size: 14px;
       cursor: pointer;
       padding: 6px;
       border-radius: 8px;
-      opacity: 0.45;
+      opacity: 0.65;
       transition: all 0.15s;
     }
-    .track-row:hover .del-btn { opacity: 1; }
-    .del-btn:hover { color: var(--danger); background: rgba(244, 63, 94, 0.14); }
+    .track-row:hover .icon-btn { opacity: 1; }
+    .icon-btn:hover { color: var(--text-main); background: rgba(255, 255, 255, 0.08); }
+    .icon-btn.fav-active { color: #f43f5e; opacity: 1; }
+    .icon-btn.del-btn:hover { color: var(--danger); background: rgba(244, 63, 94, 0.14); }
+
+    .playlist-section {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      overflow-y: auto;
+      min-height: 0;
+    }
+    .playlist-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 8px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .playlist-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .playlist-item .nav-btn {
+      flex: 1;
+      padding: 8px 12px;
+      font-size: 13px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .form-field {
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .form-field label {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+    .form-field input {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      color: var(--text-main);
+      font-size: 13.5px;
+      outline: none;
+    }
+    .form-field input:focus { border-color: var(--accent); }
+
+    .sleep-badge {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      background: rgba(16, 185, 129, 0.14);
+      padding: 3px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
 
     /* Player Bar */
     .player-bar {
@@ -715,10 +789,11 @@
       .content-scroll { padding: 14px 14px 20px; }
       .upload-row { flex-direction: column; }
       .track-row {
-        grid-template-columns: 28px 44px 1fr 36px;
+        grid-template-columns: 28px 44px 1fr 72px;
         gap: 10px;
         padding: 9px 10px;
       }
+      .track-row .hide-mobile { display: none; }
       .source-tag, .track-size { display: none; }
       .player-bar {
         height: 68px;
@@ -748,10 +823,19 @@
       </div>
 
       <nav class="nav-list">
-        <button class="nav-btn active" onclick="focusSection('library')">🎵 Kho nhạc của tôi</button>
+        <button class="nav-btn active" id="navAll" onclick="selectView('all')">🎵 Kho nhạc của tôi</button>
+        <button class="nav-btn" id="navFav" onclick="selectView('favorites')">❤️ Yêu thích <span id="favCount" style="margin-left:auto;font-size:11px;">0</span></button>
         <button class="nav-btn" onclick="focusSection('upload')">⬇️ Tải nhạc từ link</button>
         <button class="nav-btn" onclick="openPhoneModal()">📱 Mở trên điện thoại</button>
       </nav>
+
+      <div class="playlist-section">
+        <div class="playlist-head">
+          <span>Playlist</span>
+          <button class="icon-btn" style="opacity:1;padding:2px 6px;" title="Tạo playlist mới" onclick="promptCreatePlaylist()">＋</button>
+        </div>
+        <div id="playlistNav"></div>
+      </div>
 
       <div class="drive-card">
         <div class="drive-card-head">
@@ -793,7 +877,7 @@
         <!-- Track List -->
         <section id="librarySection">
           <div class="section-head">
-            <h2>Danh sách bài hát</h2>
+            <h2 id="libraryTitle">Danh sách bài hát</h2>
             <span id="visibleCount">Đang tải...</span>
           </div>
           <div class="track-table" id="trackTable"></div>
@@ -828,8 +912,10 @@
     </div>
 
     <div class="volume-box">
+      <button class="ctrl-btn" id="sleepBtn" title="Hẹn giờ tắt nhạc" onclick="cycleSleepTimer()">⏱</button>
+      <span class="sleep-badge" id="sleepBadge" style="display:none;" onclick="cycleSleepTimer()"></span>
       <button class="ctrl-btn" id="muteBtn" onclick="toggleMute()">🔊</button>
-      <input id="volumeBar" type="range" min="0" max="1" step="0.02" value="0.85" style="max-width: 110px;" />
+      <input id="volumeBar" type="range" min="0" max="1" step="0.02" value="0.85" style="max-width: 96px;" />
     </div>
   </footer>
 
@@ -866,6 +952,43 @@
     </div>
   </div>
 
+  <!-- Edit Metadata Modal -->
+  <div class="modal-backdrop" id="editModal" onclick="if(event.target===this) closeEditModal()">
+    <div class="modal-card">
+      <h3 style="font-size:17px;">✏️ Chỉnh sửa thông tin bài hát</h3>
+      <input type="hidden" id="editSongId" />
+      <div class="form-field">
+        <label>Tên bài hát</label>
+        <input id="editTitle" type="text" placeholder="Nhập tên bài hát..." />
+      </div>
+      <div class="form-field">
+        <label>Nghệ sĩ</label>
+        <input id="editArtist" type="text" placeholder="Nhập tên nghệ sĩ..." />
+      </div>
+      <div class="form-field">
+        <label>Link ảnh bìa (URL tùy chọn)</label>
+        <input id="editThumb" type="url" placeholder="https://..." />
+      </div>
+      <div style="display:flex; gap:8px; margin-top:4px;">
+        <button class="btn btn-primary" style="flex:1;" onclick="saveSongMetadata()">💾 Lưu vào Drive</button>
+        <button class="btn btn-ghost" onclick="closeEditModal()">Hủy</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add to Playlist Modal -->
+  <div class="modal-backdrop" id="plModal" onclick="if(event.target===this) closePlModal()">
+    <div class="modal-card">
+      <h3 style="font-size:17px;">📂 Thêm vào Playlist</h3>
+      <div id="plModalSong" style="font-size:12.5px; color:var(--text-muted);"></div>
+      <div id="plModalList" style="display:flex; flex-direction:column; gap:8px; max-height:240px; overflow-y:auto;"></div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-primary" style="flex:1;" onclick="promptCreatePlaylist()">＋ Tạo playlist mới</button>
+        <button class="btn btn-ghost" onclick="closePlModal()">Đóng</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Phone Connect QR Modal -->
   <div class="modal-backdrop" id="phoneModal" onclick="if(event.target===this) closePhoneModal()">
     <div class="modal-card">
@@ -887,12 +1010,18 @@
 
   <script>
     let allSongs = [];
+    let favorites = new Set();
+    let playlists = [];
+    let activeView = 'all'; // 'all' | 'favorites' | playlistId
     let filteredSongs = [];
     let currentFilter = 'all';
     let currentSongId = null;
     let isShuffle = false;
     let isRepeat = false;
     let pollTimer = null;
+    let sleepTimerEnd = null;
+    let sleepMode = 'off'; // off | 15 | 30 | 60 | end_of_track
+    let sleepInterval = null;
 
     const audio = document.getElementById('audio');
     const seekBar = document.getElementById('seekBar');
@@ -941,14 +1070,219 @@
       renderTracks();
     }
 
+    function selectView(view) {
+      activeView = view;
+      document.getElementById('navAll').classList.toggle('active', view === 'all');
+      document.getElementById('navFav').classList.toggle('active', view === 'favorites');
+      renderPlaylistsNav();
+      const titleEl = document.getElementById('libraryTitle');
+      if (view === 'all') titleEl.textContent = 'Danh sách bài hát';
+      else if (view === 'favorites') titleEl.textContent = '❤️ Bài hát yêu thích';
+      else {
+        const pl = playlists.find(p => p.id === view);
+        titleEl.textContent = pl ? `📂 ${pl.name}` : 'Danh sách bài hát';
+      }
+      renderTracks();
+    }
+
+    function renderPlaylistsNav() {
+      document.getElementById('favCount').textContent = favorites.size;
+      const el = document.getElementById('playlistNav');
+      if (!playlists.length) {
+        el.innerHTML = `<div style="padding:6px 10px;font-size:12px;color:var(--text-muted);">Chưa có playlist</div>`;
+        return;
+      }
+      el.innerHTML = playlists.map(pl => `
+        <div class="playlist-item">
+          <button class="nav-btn ${activeView === pl.id ? 'active' : ''}" onclick="selectView('${pl.id}')">
+            📂 ${escapeHtml(pl.name)} <span style="opacity:0.6;font-size:11px;">(${(pl.song_ids || []).length})</span>
+          </button>
+          <button class="icon-btn del-btn" title="Xóa playlist" onclick="deletePlaylist('${pl.id}', '${escapeHtml(pl.name).replace(/'/g, "\\'")}')">×</button>
+        </div>
+      `).join('');
+    }
+
+    async function promptCreatePlaylist() {
+      const name = prompt('Nhập tên playlist mới:');
+      if (!name || !name.trim()) return;
+      try {
+        const res = await fetch('/api/playlists', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: name.trim() }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Tạo thất bại');
+        playlists = data.playlists || [];
+        renderPlaylistsNav();
+        if (plModalSongId) openPlModal(null, plModalSongId);
+        showToast(`Đã tạo playlist "${name.trim()}"`);
+      } catch (err) {
+        showToast('Lỗi: ' + err.message);
+      }
+    }
+
+    async function deletePlaylist(id, name) {
+      if (!confirm(`Xóa playlist "${name}"? (Không xóa file nhạc trên Drive)`)) return;
+      try {
+        const res = await fetch(`/api/playlists/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Xóa thất bại');
+        playlists = data.playlists || [];
+        if (activeView === id) selectView('all');
+        else renderPlaylistsNav();
+        showToast(`Đã xóa playlist "${name}"`);
+      } catch (err) {
+        showToast('Lỗi: ' + err.message);
+      }
+    }
+
+    async function toggleFavorite(ev, songId) {
+      ev.stopPropagation();
+      try {
+        const res = await fetch(`/api/favorites/${encodeURIComponent(songId)}`, { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Lỗi cập nhật');
+        favorites = new Set(data.favorites || []);
+        renderPlaylistsNav();
+        renderTracks();
+      } catch (err) {
+        showToast('Lỗi: ' + err.message);
+      }
+    }
+
+    let plModalSongId = null;
+    function openPlModal(ev, songId) {
+      if (ev) ev.stopPropagation();
+      plModalSongId = songId;
+      const song = allSongs.find(s => s.id === songId);
+      document.getElementById('plModalSong').textContent = song ? (song.title || song.file_name) : '';
+      const box = document.getElementById('plModalList');
+      if (!playlists.length) {
+        box.innerHTML = `<div style="font-size:13px;color:var(--text-muted);padding:12px 0;">Bạn chưa tạo playlist nào.</div>`;
+      } else {
+        box.innerHTML = playlists.map(pl => {
+          const has = (pl.song_ids || []).includes(songId);
+          return `
+            <button class="btn ${has ? 'btn-primary' : 'btn-ghost'}" style="justify-content:space-between;" onclick="toggleSongInPlaylist('${pl.id}', '${songId}', ${!has})">
+              <span>📂 ${escapeHtml(pl.name)}</span>
+              <span>${has ? '✓ Đã thêm' : '＋ Thêm'}</span>
+            </button>
+          `;
+        }).join('');
+      }
+      document.getElementById('plModal').classList.add('open');
+    }
+    function closePlModal() {
+      plModalSongId = null;
+      document.getElementById('plModal').classList.remove('open');
+    }
+    async function toggleSongInPlaylist(plId, songId, present) {
+      try {
+        const res = await fetch(`/api/playlists/${encodeURIComponent(plId)}/songs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ song_id: songId, present }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Lỗi cập nhật playlist');
+        playlists = data.playlists || [];
+        renderPlaylistsNav();
+        openPlModal(null, songId);
+        if (activeView === plId) renderTracks();
+      } catch (err) {
+        showToast('Lỗi: ' + err.message);
+      }
+    }
+
+    function openEditModal(ev, songId) {
+      ev.stopPropagation();
+      const song = allSongs.find(s => s.id === songId);
+      if (!song) return;
+      document.getElementById('editSongId').value = song.id;
+      document.getElementById('editTitle').value = song.title || '';
+      document.getElementById('editArtist').value = song.artist || '';
+      document.getElementById('editThumb').value = song.thumbnail_url || '';
+      document.getElementById('editModal').classList.add('open');
+    }
+    function closeEditModal() {
+      document.getElementById('editModal').classList.remove('open');
+    }
+    async function saveSongMetadata() {
+      const songId = document.getElementById('editSongId').value;
+      const title = document.getElementById('editTitle').value.trim();
+      const artist = document.getElementById('editArtist').value.trim();
+      const thumbnail_url = document.getElementById('editThumb').value.trim();
+      try {
+        const res = await fetch(`/api/songs/${encodeURIComponent(songId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title, artist, thumbnail_url }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Lưu thất bại');
+        const idx = allSongs.findIndex(s => s.id === songId);
+        if (idx >= 0) allSongs[idx] = data.song;
+        closeEditModal();
+        renderTracks();
+        showToast('Đã lưu thông tin bài hát lên Google Drive!');
+      } catch (err) {
+        showToast('Lỗi: ' + err.message);
+      }
+    }
+
+    function cycleSleepTimer() {
+      const modes = ['off', 15, 30, 60, 'end_of_track'];
+      const next = modes[(modes.indexOf(sleepMode) + 1) % modes.length];
+      sleepMode = next;
+      clearInterval(sleepInterval);
+      sleepTimerEnd = null;
+      const badge = document.getElementById('sleepBadge');
+      const btn = document.getElementById('sleepBtn');
+      if (next === 'off') {
+        badge.style.display = 'none';
+        btn.classList.remove('active');
+        showToast('Đã tắt hẹn giờ ngủ');
+      } else if (next === 'end_of_track') {
+        badge.textContent = 'Hết bài';
+        badge.style.display = 'inline-block';
+        btn.classList.add('active');
+        showToast('Hẹn giờ: dừng sau khi hết bài hiện tại');
+      } else {
+        sleepTimerEnd = Date.now() + next * 60 * 1000;
+        btn.classList.add('active');
+        badge.style.display = 'inline-block';
+        const tick = () => {
+          const left = Math.max(0, Math.ceil((sleepTimerEnd - Date.now()) / 1000));
+          const m = Math.floor(left / 60);
+          const s = (left % 60).toString().padStart(2, '0');
+          badge.textContent = `${m}:${s}`;
+          if (left <= 0) {
+            clearInterval(sleepInterval);
+            audio.pause();
+            sleepMode = 'off';
+            badge.style.display = 'none';
+            btn.classList.remove('active');
+            showToast('⏱ Hết giờ hẹn — đã tạm dừng nhạc');
+          }
+        };
+        tick();
+        sleepInterval = setInterval(tick, 1000);
+        showToast(`Hẹn giờ tắt nhạc sau ${next} phút`);
+      }
+    }
+
     async function loadSongs(refresh = false) {
       try {
         const res = await fetch(`/api/songs${refresh ? '?refresh=1' : ''}`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Lỗi tải danh sách');
         allSongs = data.songs || [];
+        favorites = new Set(data.favorites || []);
+        playlists = data.playlists || [];
         document.getElementById('folderName').textContent = `📁 ${data.folder_name || 'Google Drive'}`;
         document.getElementById('songCountBadge').textContent = `${data.total} bài`;
+        renderPlaylistsNav();
         renderTracks();
       } catch (err) {
         document.getElementById('trackTable').innerHTML = `<div class="empty-state">Lỗi kết nối: ${escapeHtml(err.message)}</div>`;
@@ -964,7 +1298,10 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Lỗi sync');
         allSongs = data.songs || [];
+        favorites = new Set(data.favorites || []);
+        playlists = data.playlists || [];
         document.getElementById('songCountBadge').textContent = `${data.total} bài`;
+        renderPlaylistsNav();
         renderTracks();
         showToast(`Sync xong: +${data.added} bài mới, -${data.removed} bài đã xóa`);
       } catch (err) {
@@ -977,25 +1314,37 @@
 
     function renderTracks() {
       const q = document.getElementById('searchInput').value.trim().toLowerCase();
-      filteredSongs = allSongs.filter(s => {
+      let pool = allSongs;
+      if (activeView === 'favorites') {
+        pool = allSongs.filter(s => favorites.has(s.id));
+      } else if (activeView !== 'all') {
+        const pl = playlists.find(p => p.id === activeView);
+        const ids = new Set(pl ? (pl.song_ids || []) : []);
+        pool = allSongs.filter(s => ids.has(s.id));
+      }
+
+      filteredSongs = pool.filter(s => {
         if (currentFilter !== 'all' && (s.source || 'drive') !== currentFilter) return false;
         if (!q) return true;
         return (s.title || '').toLowerCase().includes(q) || (s.artist || '').toLowerCase().includes(q);
       });
 
-      document.getElementById('visibleCount').textContent = `${filteredSongs.length} / ${allSongs.length} bài`;
+      document.getElementById('visibleCount').textContent = `${filteredSongs.length} / ${pool.length} bài`;
       const container = document.getElementById('trackTable');
       if (!filteredSongs.length) {
-        container.innerHTML = `<div class="empty-state">Không có bài hát nào khớp bộ lọc.</div>`;
+        container.innerHTML = `<div class="empty-state">Không có bài hát nào trong mục này.</div>`;
         return;
       }
 
       container.innerHTML = filteredSongs.map((s, idx) => {
         const isPlaying = s.drive_file_id === currentSongId;
+        const isFav = favorites.has(s.id);
         const src = s.source || 'drive';
         const thumb = s.thumbnail_url
           ? `<img src="${escapeHtml(s.thumbnail_url)}" alt="" loading="lazy" />`
           : '♫';
+        const safeId = escapeHtml(s.id).replace(/'/g, "\\'");
+        const safeTitle = escapeHtml(s.title || s.file_name).replace(/'/g, "\\'");
         return `
           <div class="track-row ${isPlaying ? 'playing' : ''}" onclick="playById('${s.drive_file_id}')">
             <div class="track-idx">${isPlaying ? '▶' : idx + 1}</div>
@@ -1006,7 +1355,12 @@
             </div>
             <div class="source-tag source-${escapeHtml(src)}">${escapeHtml(src)}</div>
             <div class="track-size">${fmtSize(s.size)}</div>
-            <button class="del-btn" title="Xóa bài khỏi Drive" onclick="deleteSong(event, '${s.drive_file_id}', '${escapeHtml(s.title || s.file_name).replace(/'/g, "\\'")}')">🗑</button>
+            <div class="row-actions">
+              <button class="icon-btn ${isFav ? 'fav-active' : ''}" title="Yêu thích" onclick="toggleFavorite(event, '${safeId}')">${isFav ? '♥' : '♡'}</button>
+              <button class="icon-btn hide-mobile" title="Thêm vào Playlist" onclick="openPlModal(event, '${safeId}')">＋</button>
+              <button class="icon-btn hide-mobile" title="Sửa thông tin" onclick="openEditModal(event, '${safeId}')">✎</button>
+              <button class="icon-btn del-btn" title="Xóa bài khỏi Drive" onclick="deleteSong(event, '${s.drive_file_id}', '${safeTitle}')">🗑</button>
+            </div>
           </div>
         `;
       }).join('');
@@ -1142,7 +1496,16 @@
       document.getElementById('playPauseBtn').textContent = '▶';
       document.getElementById('sheetPlayBtn').textContent = '▶';
     });
-    audio.addEventListener('ended', () => { if (!isRepeat) nextTrack(); });
+    audio.addEventListener('ended', () => {
+      if (sleepMode === 'end_of_track') {
+        sleepMode = 'off';
+        document.getElementById('sleepBadge').style.display = 'none';
+        document.getElementById('sleepBtn').classList.remove('active');
+        showToast('⏱ Hết bài — đã tạm dừng nhạc');
+        return;
+      }
+      if (!isRepeat) nextTrack();
+    });
     audio.addEventListener('timeupdate', () => {
       if (!isFinite(audio.duration)) return;
       const pct = (audio.currentTime / audio.duration) * 100;

@@ -202,6 +202,21 @@ class UploadRequest(BaseModel):
     urls: str
 
 
+class SongMetadataUpdate(BaseModel):
+    title: str | None = None
+    artist: str | None = None
+    thumbnail_url: str | None = None
+
+
+class PlaylistCreateRequest(BaseModel):
+    name: str
+
+
+class PlaylistSongRequest(BaseModel):
+    song_id: str
+    present: bool = True
+
+
 def _detect_lan_ip() -> str:
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -263,6 +278,8 @@ def list_songs(refresh: bool = False) -> dict[str, Any]:
                 "folder_name": _folder_name,
                 "total": len(songs),
                 "songs": songs,
+                "favorites": list(catalog.favorites),
+                "playlists": list(catalog.playlists),
             }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -283,6 +300,8 @@ def sync_drive() -> dict[str, Any]:
                 "total": len(songs),
                 "folder_name": _folder_name,
                 "songs": songs,
+                "favorites": list(catalog.favorites),
+                "playlists": list(catalog.playlists),
             }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -311,6 +330,83 @@ def start_upload(req: UploadRequest) -> dict[str, Any]:
 def get_jobs() -> dict[str, Any]:
     with _jobs_lock:
         return {"jobs": [asdict(j) for j in _jobs]}
+
+
+@app.patch("/api/songs/{song_id:path}")
+def update_song(song_id: str, body: SongMetadataUpdate) -> dict[str, Any]:
+    try:
+        _, _, catalog = _ensure_initialized()
+        with _state_lock:
+            updated = catalog.update_song_metadata(
+                song_id,
+                title=body.title,
+                artist=body.artist,
+                thumbnail_url=body.thumbnail_url,
+            )
+            catalog.save()
+            return {"ok": True, "song": updated}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/api/favorites/{song_id:path}")
+def toggle_favorite(song_id: str) -> dict[str, Any]:
+    try:
+        _, _, catalog = _ensure_initialized()
+        with _state_lock:
+            is_fav = catalog.toggle_favorite(song_id)
+            catalog.save()
+            return {"ok": True, "is_favorite": is_fav, "favorites": list(catalog.favorites)}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/api/playlists")
+def create_playlist(body: PlaylistCreateRequest) -> dict[str, Any]:
+    try:
+        _, _, catalog = _ensure_initialized()
+        with _state_lock:
+            pl = catalog.create_playlist(body.name)
+            catalog.save()
+            return {"ok": True, "playlist": pl, "playlists": list(catalog.playlists)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.delete("/api/playlists/{playlist_id:path}")
+def delete_playlist(playlist_id: str) -> dict[str, Any]:
+    try:
+        _, _, catalog = _ensure_initialized()
+        with _state_lock:
+            removed = catalog.delete_playlist(playlist_id)
+            if not removed:
+                raise HTTPException(status_code=404, detail="Không tìm thấy playlist.")
+            catalog.save()
+            return {"ok": True, "playlists": list(catalog.playlists)}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/api/playlists/{playlist_id:path}/songs")
+def update_playlist_song(playlist_id: str, body: PlaylistSongRequest) -> dict[str, Any]:
+    try:
+        _, _, catalog = _ensure_initialized()
+        with _state_lock:
+            pl = catalog.set_playlist_song(playlist_id, body.song_id, body.present)
+            catalog.save()
+            return {"ok": True, "playlist": pl, "playlists": list(catalog.playlists)}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @app.delete("/api/songs/{drive_file_id}")

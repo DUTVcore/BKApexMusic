@@ -100,17 +100,14 @@ Hoặc bấm đúp `pc_uploader\run_ui.bat`:
 ### Đã hoàn thành
 - [x] **PC Uploader CLI**: Tải & convert MP3 320kbps kèm ảnh bìa & ID3 tag từ YouTube / TikTok / SoundCloud, hỗ trợ playlist, chống trùng bài, tự động sync `catalog.json`.
 - [x] **PC Web UI (FastAPI)**: Giao diện dark mode, dán link tải trực tiếp có log tiến trình, tìm kiếm, lọc nguồn, đồng bộ Drive, xóa bài, stream nhạc có tua (HTTP Range).
+- [x] **Playlist cá nhân, Yêu thích (❤️), Sửa metadata/ảnh bìa (✏️) & Hẹn giờ ngủ (⏱)**: Đồng bộ 2 chiều qua `catalog.json` giữa PC Web UI và App Android.
 - [x] **Mobile PWA**: Responsive cho điện thoại, kết nối qua Wi-Fi LAN bằng mã QR, màn hình phát nhạc toàn màn hình, điều khiển màn hình khóa (Media Session API).
-- [x] **Flutter Android App (MVP)**: Đăng nhập Google Drive trực tiếp (`google_sign_in`), đọc `catalog.json`, phát nhạc với `just_audio`, tải cache nghe offline từng bài, tìm kiếm & lọc `Offline / YouTube / Drive`.
+- [x] **Flutter Android App (v1.1.0)**: Đăng nhập Google Drive trực tiếp (`google_sign_in`), đọc `catalog.json` (bài hát + yêu thích + playlist), **phát nhạc nền & điều khiển màn hình khóa** (`just_audio_background`), **quản lý bộ nhớ Offline** (tải từng bài / tải tất cả / xem dung lượng / xóa cache), và **hẹn giờ tắt nhạc**.
 - [x] **CI/CD**: GitHub Actions tự động phân tích code, build `app-release.apk` và trích xuất `SHA-1`.
 
 ### Chưa hoàn thiện (Kế hoạch tiếp theo)
-- [ ] **Android — Phát nhạc nền & điều khiển màn hình khóa**: Tích hợp `audio_service` để phát nhạc liên tục khi tắt màn hình và hiện thanh điều khiển trên thanh thông báo Android.
 - [ ] **Android — Keystore ký APK cố định**: Lưu release keystore (mã hóa trong GitHub Secrets) để các bản build APK sau giữ nguyên 1 mã `SHA-1` duy nhất (không cần gỡ cài lại hay cập nhật lại SHA-1 trên Google Cloud).
-- [ ] **Android — Quản lý bộ nhớ Offline**: Nút tải tất cả (Download All), hiển thị tổng dung lượng cache đã dùng, xóa toàn bộ cache.
-- [ ] **Playlist cá nhân & Yêu thích**: Tạo/sửa playlist tùy chỉnh, đánh dấu bài yêu thích, lưu đồng bộ vào `catalog.json` trên Drive.
-- [ ] **Chỉnh sửa metadata & ảnh bìa**: Đổi tên bài hát, nghệ sĩ, cập nhật ảnh bìa trực tiếp từ Web UI (đặc biệt cho các file MP3 cũ kéo thả tay lên Drive).
-- [ ] **Lời bài hát (Lyrics) & Sleep Timer**: Hiển thị lời bài hát và hẹn giờ tắt nhạc.
+- [ ] **Lời bài hát (Lyrics)**: Hiển thị lời bài hát đồng bộ.
 - [ ] **OAuth Production**: Hoàn thiện trang Branding trên Google Cloud Console để chuyển app từ *Testing* sang *In Production* (tránh refresh token hết hạn sau 7 ngày trên PC).
 
 ---
