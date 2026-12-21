@@ -69,7 +69,17 @@ jobs:
         working-directory: mobile_app
         run: |
           APK="build/app/outputs/flutter-apk/app-release.apk"
-          SHA1=$(keytool -printcert -jarfile "$APK" | grep -m1 "SHA1:" | awk '{print $2}')
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n1)
+          SHA1=""
+          if [ -n "$APKSIGNER" ]; then
+            RAW=$("$APKSIGNER" verify --print-certs "$APK" | grep -m1 "SHA-1 digest:" | awk '{print $NF}')
+            if [ -n "$RAW" ]; then
+              SHA1=$(echo "$RAW" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//')
+            fi
+          fi
+          if [ -z "$SHA1" ] && [ -f "$HOME/.android/debug.keystore" ]; then
+            SHA1=$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep -m1 "SHA1:" | awk '{print $2}')
+          fi
           echo "APK SHA-1: $SHA1"
           echo "::notice title=Android Signing SHA-1::SHA1=$SHA1"
 
