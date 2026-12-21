@@ -7,11 +7,15 @@ import 'services/player_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await JustAudioBackground.init(
-    androidNotificationChannelId: 'com.dutvcore.bkapexmusic.channel.audio',
-    androidNotificationChannelName: 'BKApexMusic Playback',
-    androidNotificationOngoing: true,
-  );
+  try {
+    await JustAudioBackground.init(
+      androidNotificationChannelId: 'com.dutvcore.bkapexmusic.channel.audio',
+      androidNotificationChannelName: 'BKApexMusic Playback',
+      androidNotificationOngoing: false,
+    ).timeout(const Duration(seconds: 3));
+  } catch (e) {
+    debugPrint('JustAudioBackground init skipped: $e');
+  }
   runApp(const BKApexMusicApp());
 }
 

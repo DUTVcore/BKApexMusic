@@ -50,6 +50,7 @@ jobs:
               "android.permission.WAKE_LOCK",
               "android.permission.FOREGROUND_SERVICE",
               "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+              "android.permission.POST_NOTIFICATIONS",
           ]
           perm_lines = "\n".join(
               f'    <uses-permission android:name="{p}"/>'
@@ -108,7 +109,7 @@ jobs:
         working-directory: mobile_app
         run: |
           set -o pipefail
-          if ! flutter build apk --release 2>&1 | tee build.log; then
+          if ! flutter build apk --release --no-shrink 2>&1 | tee build.log; then
             SUMMARY=$(grep -E "ERROR:|Exception|FAILURE:|What went wrong|> |error:" build.log | tail -n 25 | tr '\n' ' ' | sed 's/%/%25/g')
             if [ -z "$SUMMARY" ]; then
               SUMMARY=$(tail -n 30 build.log | tr '\n' ' ' | sed 's/%/%25/g')
