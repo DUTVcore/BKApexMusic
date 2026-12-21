@@ -1,21 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:just_audio_background/just_audio_background.dart';
 
 import 'models/song.dart';
 import 'services/drive_service.dart';
 import 'services/player_controller.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await JustAudioBackground.init(
-      androidNotificationChannelId: 'com.dutvcore.bkapexmusic.channel.audio',
-      androidNotificationChannelName: 'BKApexMusic Playback',
-      androidNotificationOngoing: false,
-    ).timeout(const Duration(seconds: 3));
-  } catch (e) {
-    debugPrint('JustAudioBackground init skipped: $e');
-  }
   runApp(const BKApexMusicApp());
 }
 
@@ -702,28 +692,43 @@ class _FullPlayerSheet extends StatelessWidget {
                   song.displayArtist,
                   style: const TextStyle(color: Colors.white60, fontSize: 14),
                 ),
+                if (player.errorMessage != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    player.errorMessage!,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                  ),
+                ],
                 const SizedBox(height: 20),
-                StreamBuilder<Duration>(
-                  stream: player.player.positionStream,
-                  builder: (_, posSnap) {
-                    final pos = posSnap.data ?? Duration.zero;
-                    final dur = player.player.duration ?? Duration.zero;
-                    final maxMs = dur.inMilliseconds > 0 ? dur.inMilliseconds.toDouble() : 1.0;
-                    return Column(
-                      children: [
-                        Slider(
-                          value: pos.inMilliseconds.clamp(0, maxMs.toInt()).toDouble(),
-                          max: maxMs,
-                          onChanged: (v) => player.player.seek(Duration(milliseconds: v.toInt())),
-                        ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                StreamBuilder<Duration?>(
+                  stream: player.player.durationStream,
+                  builder: (_, durSnap) {
+                    return StreamBuilder<Duration>(
+                      stream: player.player.positionStream,
+                      builder: (_, posSnap) {
+                        final pos = posSnap.data ?? Duration.zero;
+                        final dur = durSnap.data ?? player.player.duration ?? Duration.zero;
+                        final maxMs = dur.inMilliseconds > 0 ? dur.inMilliseconds.toDouble() : 1.0;
+                        return Column(
                           children: [
-                            Text(_fmt(pos), style: const TextStyle(fontSize: 12, color: Colors.white54)),
-                            Text(_fmt(dur), style: const TextStyle(fontSize: 12, color: Colors.white54)),
+                            Slider(
+                              value: pos.inMilliseconds.clamp(0, maxMs.toInt()).toDouble(),
+                              max: maxMs,
+                              onChanged: (v) => player.player.seek(Duration(milliseconds: v.toInt())),
+                            ),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(_fmt(pos), style: const TextStyle(fontSize: 12, color: Colors.white54)),
+                                Text(_fmt(dur), style: const TextStyle(fontSize: 12, color: Colors.white54)),
+                              ],
+                            ),
                           ],
-                        ),
-                      ],
+                        );
+                      },
                     );
                   },
                 ),
