@@ -12,10 +12,18 @@ class DriveService {
   static const String defaultFolderId = '1QMCc9RfdJ-uz0XnK5BAU1yQ0e-Jue5ay';
   static const String _prefFolderKey = 'drive_folder_id';
   static const String _driveScope = 'https://www.googleapis.com/auth/drive.readonly';
+  static const List<String> _scopes = <String>[_driveScope];
 
-  final GoogleSignIn _googleSignIn = GoogleSignIn(scopes: <String>[_driveScope]);
+  final GoogleSignIn _googleSignIn = GoogleSignIn.instance;
+  bool _initialized = false;
 
   GoogleSignInAccount? currentUser;
+
+  Future<void> _ensureInitialized() async {
+    if (_initialized) return;
+    await _googleSignIn.initialize();
+    _initialized = true;
+  }
 
   Future<String> getFolderId() async {
     final prefs = await SharedPreferences.getInstance();
@@ -28,16 +36,22 @@ class DriveService {
   }
 
   Future<GoogleSignInAccount?> signInSilently() async {
-    currentUser = await _googleSignIn.signInSilently();
+    await _ensureInitialized();
+    final future = _googleSignIn.attemptLightweightAuthentication();
+    currentUser = future != null ? await future : null;
     return currentUser;
   }
 
   Future<GoogleSignInAccount?> signIn() async {
-    currentUser = await _googleSignIn.signIn();
+    await _ensureInitialized();
+    final user = await _googleSignIn.authenticate(scopeHint: _scopes);
+    await user.authorizationClient.authorizeScopes(_scopes);
+    currentUser = user;
     return currentUser;
   }
 
   Future<void> signOut() async {
+    await _ensureInitialized();
     await _googleSignIn.signOut();
     currentUser = null;
   }
@@ -47,7 +61,12 @@ class DriveService {
     if (user == null) {
       throw Exception('Chưa đăng nhập tài khoản Google.');
     }
-    return user.authHeaders;
+    final existing = await user.authorizationClient.authorizationHeaders(_scopes);
+    if (existing != null) {
+      return existing;
+    }
+    final auth = await user.authorizationClient.authorizeScopes(_scopes);
+    return <String, String>{'Authorization': 'Bearer ${auth.accessToken}'};
   }
 
   Uri mediaUri(String driveFileId) {

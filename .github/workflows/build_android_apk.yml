@@ -16,11 +16,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -32,7 +32,6 @@ jobs:
         working-directory: mobile_app
         run: |
           flutter create --platforms=android --org com.dutvcore --project-name bkapexmusic .
-          # Đảm bảo quyền INTERNET trong AndroidManifest.xml
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           if ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
             sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' "$MANIFEST"
@@ -45,11 +44,26 @@ jobs:
 
       - name: Analyze Dart code
         working-directory: mobile_app
-        run: flutter analyze --no-fatal-infos
+        run: |
+          set -o pipefail
+          if ! flutter analyze --no-fatal-infos 2>&1 | tee analyze.log; then
+            SUMMARY=$(tail -n 35 analyze.log | tr '\n' ' ' | sed 's/%/%25/g')
+            echo "::error title=Flutter Analyze Failed::$SUMMARY"
+            exit 1
+          fi
 
       - name: Build release APK
         working-directory: mobile_app
-        run: flutter build apk --release
+        run: |
+          set -o pipefail
+          if ! flutter build apk --release 2>&1 | tee build.log; then
+            SUMMARY=$(grep -E "ERROR:|Exception|FAILURE:|What went wrong|> |error:" build.log | tail -n 25 | tr '\n' ' ' | sed 's/%/%25/g')
+            if [ -z "$SUMMARY" ]; then
+              SUMMARY=$(tail -n 30 build.log | tr '\n' ' ' | sed 's/%/%25/g')
+            fi
+            echo "::error title=APK Build Failed::$SUMMARY"
+            exit 1
+          fi
 
       - name: Print signing SHA-1 for Google Cloud Console
         working-directory: mobile_app
