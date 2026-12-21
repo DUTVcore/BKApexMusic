@@ -318,7 +318,7 @@ class _HomeShellState extends State<HomeShell> {
                                   _downloadingIds.contains(song.driveFileId);
                               return ListTile(
                                 selected: active,
-                                selectedTileColor: const Color(0xFF10B981).withOpacity(0.14),
+                                selectedTileColor: const Color(0x2410B981),
                                 leading: _ThumbBox(url: song.thumbnailUrl, active: active),
                                 title: Text(
                                   song.title,
@@ -664,9 +664,13 @@ class _ThumbBox extends StatelessWidget {
       child: Container(
         width: 46,
         height: 46,
-        color: active ? const Color(0xFF10B981).withOpacity(0.22) : const Color(0xFF1A2234),
+        color: active ? const Color(0x3810B981) : const Color(0xFF1A2234),
         child: url != null && url!.isNotEmpty
-            ? Image.network(url!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _icon())
+            ? Image.network(
+                url!,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) => _icon(),
+              )
             : _icon(),
       ),
     );
