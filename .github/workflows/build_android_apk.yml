@@ -65,25 +65,25 @@ jobs:
               'android:name="com.ryanheise.audioservice.AudioServiceActivity"',
           )
 
-          service_block = """
-        <service
-            android:name="com.ryanheise.audioservice.AudioService"
-            android:foregroundServiceType="mediaPlayback"
-            android:exported="true"
-            tools:ignore="Instantiatable">
-            <intent-filter>
-                <action android:name="android.media.browse.MediaBrowserService" />
-            </intent-filter>
-        </service>
-        <receiver
-            android:name="com.ryanheise.audioservice.MediaButtonReceiver"
-            android:exported="true"
-            tools:ignore="Instantiatable">
-            <intent-filter>
-                <action android:name="android.intent.action.MEDIA_BUTTON" />
-            </intent-filter>
-        </receiver>
-          """
+          service_block = (
+              '\n        <service\n'
+              '            android:name="com.ryanheise.audioservice.AudioService"\n'
+              '            android:foregroundServiceType="mediaPlayback"\n'
+              '            android:exported="true"\n'
+              '            tools:ignore="Instantiatable">\n'
+              '            <intent-filter>\n'
+              '                <action android:name="android.media.browse.MediaBrowserService" />\n'
+              '            </intent-filter>\n'
+              '        </service>\n'
+              '        <receiver\n'
+              '            android:name="com.ryanheise.audioservice.MediaButtonReceiver"\n'
+              '            android:exported="true"\n'
+              '            tools:ignore="Instantiatable">\n'
+              '            <intent-filter>\n'
+              '                <action android:name="android.intent.action.MEDIA_BUTTON" />\n'
+              '            </intent-filter>\n'
+              '        </receiver>\n'
+          )
           if "com.ryanheise.audioservice.AudioService" not in text:
               text = text.replace("</application>", service_block + "\n    </application>", 1)
 
