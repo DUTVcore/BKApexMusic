@@ -1,0 +1,196 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/song.dart';
+
+class DriveService {
+  static const String defaultFolderId = '1QMCc9RfdJ-uz0XnK5BAU1yQ0e-Jue5ay';
+  static const String _prefFolderKey = 'drive_folder_id';
+  static const String _driveScope = 'https://www.googleapis.com/auth/drive.readonly';
+
+  final GoogleSignIn _googleSignIn = GoogleSignIn(scopes: <String>[_driveScope]);
+
+  GoogleSignInAccount? currentUser;
+
+  Future<String> getFolderId() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_prefFolderKey) ?? defaultFolderId;
+  }
+
+  Future<void> setFolderId(String folderId) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefFolderKey, folderId.trim());
+  }
+
+  Future<GoogleSignInAccount?> signInSilently() async {
+    currentUser = await _googleSignIn.signInSilently();
+    return currentUser;
+  }
+
+  Future<GoogleSignInAccount?> signIn() async {
+    currentUser = await _googleSignIn.signIn();
+    return currentUser;
+  }
+
+  Future<void> signOut() async {
+    await _googleSignIn.signOut();
+    currentUser = null;
+  }
+
+  Future<Map<String, String>> authHeaders() async {
+    final user = currentUser ?? await signInSilently();
+    if (user == null) {
+      throw Exception('Chưa đăng nhập tài khoản Google.');
+    }
+    return user.authHeaders;
+  }
+
+  Uri mediaUri(String driveFileId) {
+    return Uri.parse(
+      'https://www.googleapis.com/drive/v3/files/$driveFileId?alt=media',
+    );
+  }
+
+  /// Đọc danh sách bài hát từ `catalog.json` trong folder Drive.
+  /// Nếu chưa có `catalog.json` thì tự quét trực tiếp các file audio trong folder.
+  Future<List<Song>> fetchSongs() async {
+    final folderId = await getFolderId();
+    final headers = await authHeaders();
+
+    final catalogId = await _findCatalogFileId(folderId, headers);
+    if (catalogId != null) {
+      final resp = await http.get(mediaUri(catalogId), headers: headers);
+      if (resp.statusCode == 200) {
+        final decoded = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+        final rawSongs = (decoded['songs'] as List<dynamic>? ?? <dynamic>[]);
+        final songs = rawSongs
+            .whereType<Map<String, dynamic>>()
+            .map(Song.fromJson)
+            .where((s) => s.driveFileId.isNotEmpty)
+            .toList()
+            .reversed
+            .toList();
+        return songs;
+      }
+    }
+
+    return _listAudioFilesFallback(folderId, headers);
+  }
+
+  Future<String?> _findCatalogFileId(
+    String folderId,
+    Map<String, String> headers,
+  ) async {
+    final q = "name = 'catalog.json' and '$folderId' in parents and trashed = false";
+    final uri = Uri.https('www.googleapis.com', '/drive/v3/files', {
+      'q': q,
+      'fields': 'files(id, name)',
+      'pageSize': '1',
+    });
+    final resp = await http.get(uri, headers: headers);
+    if (resp.statusCode != 200) {
+      throw Exception('Không truy cập được Google Drive (HTTP ${resp.statusCode})');
+    }
+    final data = jsonDecode(resp.body) as Map<String, dynamic>;
+    final files = (data['files'] as List<dynamic>? ?? <dynamic>[]);
+    if (files.isEmpty) return null;
+    return (files.first as Map<String, dynamic>)['id']?.toString();
+  }
+
+  Future<List<Song>> _listAudioFilesFallback(
+    String folderId,
+    Map<String, String> headers,
+  ) async {
+    final q = "'$folderId' in parents and mimeType contains 'audio/' and trashed = false";
+    final uri = Uri.https('www.googleapis.com', '/drive/v3/files', {
+      'q': q,
+      'fields': 'files(id, name, size, createdTime)',
+      'pageSize': '200',
+    });
+    final resp = await http.get(uri, headers: headers);
+    if (resp.statusCode != 200) {
+      throw Exception('Không quét được thư mục Drive (HTTP ${resp.statusCode})');
+    }
+    final data = jsonDecode(resp.body) as Map<String, dynamic>;
+    final files = (data['files'] as List<dynamic>? ?? <dynamic>[]);
+    return files.whereType<Map<String, dynamic>>().map((f) {
+      final name = (f['name'] ?? '').toString();
+      final stem = name.contains('.') ? name.substring(0, name.lastIndexOf('.')) : name;
+      String artist = '';
+      String title = stem;
+      if (stem.contains(' - ')) {
+        final parts = stem.split(' - ');
+        artist = parts.first.trim();
+        title = parts.sublist(1).join(' - ').trim();
+      }
+      return Song(
+        id: 'drive:${f['id']}',
+        title: title,
+        artist: artist,
+        source: 'drive',
+        driveFileId: (f['id'] ?? '').toString(),
+        fileName: name,
+        size: int.tryParse('${f['size']}'),
+        addedAt: f['createdTime']?.toString(),
+      );
+    }).toList();
+  }
+
+  // ----------------------------------------------------------- offline cache
+  Future<Directory> _cacheDir() async {
+    final docs = await getApplicationDocumentsDirectory();
+    final dir = Directory('${docs.path}/music_cache');
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
+  Future<File> cachedFileFor(String driveFileId) async {
+    final dir = await _cacheDir();
+    return File('${dir.path}/$driveFileId.mp3');
+  }
+
+  Future<Set<String>> listCachedFileIds() async {
+    final dir = await _cacheDir();
+    final ids = <String>{};
+    await for (final entity in dir.list()) {
+      if (entity is File && entity.path.endsWith('.mp3')) {
+        final name = entity.uri.pathSegments.last;
+        ids.add(name.substring(0, name.length - 4));
+      }
+    }
+    return ids;
+  }
+
+  Future<File> downloadForOffline(Song song) async {
+    final target = await cachedFileFor(song.driveFileId);
+    if (await target.exists() && await target.length() > 0) {
+      return target;
+    }
+    final headers = await authHeaders();
+    final request = http.Request('GET', mediaUri(song.driveFileId))
+      ..headers.addAll(headers);
+    final streamed = await request.send();
+    if (streamed.statusCode != 200) {
+      throw Exception('Tải offline thất bại (HTTP ${streamed.statusCode})');
+    }
+    final tmp = File('${target.path}.part');
+    final sink = tmp.openWrite();
+    await streamed.stream.pipe(sink);
+    await sink.close();
+    return tmp.rename(target.path);
+  }
+
+  Future<void> removeOffline(String driveFileId) async {
+    final target = await cachedFileFor(driveFileId);
+    if (await target.exists()) {
+      await target.delete();
+    }
+  }
+}

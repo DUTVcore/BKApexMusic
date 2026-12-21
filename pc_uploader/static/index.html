@@ -1,0 +1,1266 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#090b10" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="BKApexMusic" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <title>BKApexMusic — Personal Music Studio</title>
+  <style>
+    :root {
+      --bg-base: #090b10;
+      --bg-panel: #111520;
+      --bg-card: #171c2b;
+      --bg-hover: #1f263a;
+      --border: rgba(255, 255, 255, 0.08);
+      --text-main: #f3f6fc;
+      --text-muted: #93a0b8;
+      --accent: #10b981;
+      --accent-glow: rgba(16, 185, 129, 0.28);
+      --accent-2: #38bdf8;
+      --danger: #f43f5e;
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, #12232e 0%, var(--bg-base) 45%);
+      color: var(--text-main);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Main Layout */
+    .app-shell {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 260px 1fr;
+      min-height: 0;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      background: rgba(13, 17, 26, 0.92);
+      border-right: 1px solid var(--border);
+      padding: 22px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 4px 8px;
+    }
+
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      box-shadow: 0 8px 24px var(--accent-glow);
+    }
+
+    .brand h1 {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+    }
+
+    .brand span {
+      display: block;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .nav-btn {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 14px;
+      border: none;
+      border-radius: 11px;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      text-align: left;
+    }
+
+    .nav-btn:hover { background: var(--bg-hover); color: var(--text-main); }
+    .nav-btn.active {
+      background: linear-gradient(90deg, rgba(16, 185, 129, 0.18), rgba(56, 189, 248, 0.08));
+      color: var(--accent);
+      border: 1px solid rgba(16, 185, 129, 0.25);
+    }
+
+    .drive-card {
+      margin-top: auto;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .drive-card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .drive-folder-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text-main);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: all 0.16s ease;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #059669);
+      color: #04130d;
+      box-shadow: 0 4px 16px var(--accent-glow);
+    }
+    .btn-primary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    .btn-ghost {
+      background: var(--bg-hover);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover { background: #28314b; }
+
+    /* Main Content */
+    .main {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .topbar {
+      padding: 18px 28px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: rgba(9, 11, 16, 0.65);
+      backdrop-filter: blur(12px);
+    }
+
+    .search-box {
+      flex: 1;
+      max-width: 440px;
+      position: relative;
+    }
+
+    .search-box input {
+      width: 100%;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 10px 16px 10px 38px;
+      color: var(--text-main);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.18s;
+    }
+
+    .search-box input:focus { border-color: var(--accent); }
+    .search-box .icon {
+      position: absolute;
+      left: 14px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+
+    .filter-pills {
+      display: flex;
+      gap: 6px;
+      scrollbar-width: none;
+    }
+    .filter-pills::-webkit-scrollbar { display: none; }
+
+    .pill {
+      padding: 7px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .pill:hover { color: var(--text-main); }
+    .pill.active {
+      background: var(--accent);
+      color: #04130d;
+      border-color: var(--accent);
+    }
+
+    .content-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px 28px 36px;
+    }
+
+    /* Quick Upload Box */
+    .upload-card {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(56, 189, 248, 0.06));
+      border: 1px solid rgba(16, 185, 129, 0.22);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin-bottom: 24px;
+    }
+
+    .upload-card h2 {
+      font-size: 15px;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .upload-row {
+      display: flex;
+      gap: 10px;
+    }
+
+    .upload-row textarea {
+      flex: 1;
+      background: rgba(9, 11, 16, 0.78);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 13.5px;
+      resize: vertical;
+      min-height: 44px;
+      max-height: 120px;
+      outline: none;
+    }
+
+    .upload-row textarea:focus { border-color: var(--accent); }
+
+    .jobs-list {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .job-item {
+      background: rgba(9, 11, 16, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+    }
+
+    .job-info { min-width: 0; flex: 1; }
+    .job-title {
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .job-msg { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+    .badge {
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      white-space: nowrap;
+    }
+    .badge-queued, .badge-expanding, .badge-downloading, .badge-uploading {
+      background: rgba(56, 189, 248, 0.16); color: var(--accent-2);
+    }
+    .badge-done { background: rgba(16, 185, 129, 0.18); color: var(--accent); }
+    .badge-skipped { background: rgba(250, 204, 21, 0.16); color: #facc15; }
+    .badge-error { background: rgba(244, 63, 94, 0.18); color: var(--danger); }
+
+    /* Track List */
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+
+    .section-head h2 { font-size: 19px; font-weight: 700; }
+    .section-head span { font-size: 13px; color: var(--text-muted); }
+
+    .track-table {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .track-row {
+      display: grid;
+      grid-template-columns: 40px 48px 1fr 100px 80px 44px;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: rgba(23, 28, 43, 0.55);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .track-row:hover {
+      background: var(--bg-hover);
+      border-color: var(--border);
+    }
+
+    .track-row.playing {
+      background: rgba(16, 185, 129, 0.13);
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+
+    .track-idx {
+      text-align: center;
+      font-size: 13px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .track-row.playing .track-idx { color: var(--accent); }
+
+    .track-thumb {
+      width: 44px;
+      height: 44px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #1e293b, #0f172a);
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      font-size: 18px;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .track-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .track-meta { min-width: 0; }
+    .track-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-main);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .track-row.playing .track-title { color: var(--accent); }
+
+    .track-artist {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .source-tag {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 999px;
+      text-align: center;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+    .source-youtube { color: #f87171; background: rgba(248, 113, 113, 0.14); }
+    .source-tiktok { color: #38bdf8; background: rgba(56, 189, 248, 0.14); }
+    .source-soundcloud { color: #fb923c; background: rgba(251, 146, 60, 0.14); }
+    .source-drive { color: #34d399; background: rgba(52, 211, 153, 0.14); }
+
+    .track-size {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      text-align: right;
+    }
+
+    .del-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 15px;
+      cursor: pointer;
+      padding: 6px;
+      border-radius: 8px;
+      opacity: 0.45;
+      transition: all 0.15s;
+    }
+    .track-row:hover .del-btn { opacity: 1; }
+    .del-btn:hover { color: var(--danger); background: rgba(244, 63, 94, 0.14); }
+
+    /* Player Bar */
+    .player-bar {
+      height: 88px;
+      background: rgba(12, 15, 24, 0.96);
+      border-top: 1px solid var(--border);
+      padding: 0 24px;
+      display: grid;
+      grid-template-columns: 280px 1fr 220px;
+      align-items: center;
+      gap: 20px;
+      backdrop-filter: blur(16px);
+    }
+
+    .now-playing {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .now-meta { min-width: 0; }
+    .now-title {
+      font-size: 14px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .now-artist {
+      font-size: 12px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .player-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .ctrl-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 17px;
+      cursor: pointer;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      transition: all 0.15s;
+    }
+    .ctrl-btn:hover { color: var(--text-main); background: var(--bg-hover); }
+    .ctrl-btn.active { color: var(--accent); }
+
+    .ctrl-play {
+      width: 40px;
+      height: 40px;
+      background: var(--text-main);
+      color: #090b10;
+      font-size: 16px;
+    }
+    .ctrl-play:hover { background: var(--accent); color: #04130d; transform: scale(1.05); }
+
+    .seek-row {
+      width: 100%;
+      max-width: 540px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+      height: 4px;
+      cursor: pointer;
+    }
+
+    .volume-box {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 56px 20px;
+      color: var(--text-muted);
+    }
+
+    .toast {
+      position: fixed;
+      right: 24px;
+      bottom: 104px;
+      background: var(--bg-card);
+      border: 1px solid var(--accent);
+      color: var(--text-main);
+      padding: 11px 16px;
+      border-radius: 12px;
+      font-size: 13px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 50;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    /* Mobile Full-Screen Player Sheet & Phone Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 7, 12, 0.78);
+      backdrop-filter: blur(10px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 80;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px;
+      max-width: 380px;
+      width: 100%;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .qr-box {
+      background: #fff;
+      padding: 12px;
+      border-radius: 14px;
+      width: 210px;
+      height: 210px;
+      margin: 0 auto;
+      display: grid;
+      place-items: center;
+    }
+    .qr-box img { width: 100%; height: 100%; display: block; }
+
+    .lan-url-pill {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-family: Consolas, monospace;
+      font-size: 13px;
+      color: var(--accent);
+      word-break: break-all;
+    }
+
+    .mobile-sheet {
+      position: fixed;
+      inset: 0;
+      background: linear-gradient(180deg, #122430 0%, #090b10 55%);
+      z-index: 70;
+      display: flex;
+      flex-direction: column;
+      padding: max(20px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
+      transform: translateY(100%);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .mobile-sheet.open { transform: translateY(0); }
+
+    .sheet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 24px;
+    }
+
+    .sheet-art {
+      width: min(76vw, 310px);
+      height: min(76vw, 310px);
+      border-radius: 22px;
+      margin: auto;
+      background: linear-gradient(135deg, #1e293b, #0f172a);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+      display: grid;
+      place-items: center;
+      font-size: 72px;
+      color: var(--accent);
+      overflow: hidden;
+    }
+    .sheet-art img { width: 100%; height: 100%; object-fit: cover; }
+
+    .sheet-meta { margin: 24px 0 18px; }
+    .sheet-title { font-size: 20px; font-weight: 700; line-height: 1.3; }
+    .sheet-artist { font-size: 14px; color: var(--text-muted); margin-top: 4px; }
+
+    .sheet-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 18px;
+      padding: 0 8px;
+    }
+    .sheet-controls .ctrl-btn { width: 44px; height: 44px; font-size: 22px; }
+    .sheet-controls .ctrl-play { width: 62px; height: 62px; font-size: 24px; }
+
+    .mobile-nav {
+      display: none;
+      background: rgba(12, 15, 24, 0.98);
+      border-top: 1px solid var(--border);
+      padding: 6px 8px max(8px, env(safe-area-inset-bottom));
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+    }
+    .mobile-nav button {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 6px 4px;
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      cursor: pointer;
+    }
+    .mobile-nav button.active { color: var(--accent); }
+
+    @media (max-width: 880px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar { display: none; }
+      .topbar { padding: 12px 14px; flex-wrap: wrap; gap: 10px; }
+      .search-box { max-width: none; width: 100%; }
+      .filter-pills { width: 100%; overflow-x: auto; padding-bottom: 2px; }
+      .content-scroll { padding: 14px 14px 20px; }
+      .upload-row { flex-direction: column; }
+      .track-row {
+        grid-template-columns: 28px 44px 1fr 36px;
+        gap: 10px;
+        padding: 9px 10px;
+      }
+      .source-tag, .track-size { display: none; }
+      .player-bar {
+        height: 68px;
+        padding: 0 14px;
+        grid-template-columns: 1fr auto;
+        gap: 12px;
+      }
+      .player-center .seek-row,
+      .player-center #shuffleBtn,
+      .player-center #repeatBtn,
+      .player-center button[title="Bài trước"],
+      .volume-box { display: none; }
+      .mobile-nav { display: grid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">♫</div>
+        <div>
+          <h1>BKApexMusic</h1>
+          <span>Personal Drive Studio</span>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-btn active" onclick="focusSection('library')">🎵 Kho nhạc của tôi</button>
+        <button class="nav-btn" onclick="focusSection('upload')">⬇️ Tải nhạc từ link</button>
+        <button class="nav-btn" onclick="openPhoneModal()">📱 Mở trên điện thoại</button>
+      </nav>
+
+      <div class="drive-card">
+        <div class="drive-card-head">
+          <span>Google Drive</span>
+          <span id="songCountBadge">0 bài</span>
+        </div>
+        <div class="drive-folder-name" id="folderName">Đang kết nối...</div>
+        <button class="btn btn-ghost" id="syncBtn" onclick="syncDrive()">↻ Đồng bộ Drive</button>
+      </div>
+    </aside>
+
+    <!-- Main -->
+    <main class="main">
+      <header class="topbar">
+        <div class="search-box">
+          <span class="icon">🔍</span>
+          <input id="searchInput" type="text" placeholder="Tìm tên bài hát, nghệ sĩ..." oninput="renderTracks()" />
+        </div>
+        <div class="filter-pills">
+          <button class="pill active" onclick="setFilter('all', this)">Tất cả</button>
+          <button class="pill" onclick="setFilter('youtube', this)">YouTube</button>
+          <button class="pill" onclick="setFilter('tiktok', this)">TikTok</button>
+          <button class="pill" onclick="setFilter('soundcloud', this)">SoundCloud</button>
+          <button class="pill" onclick="setFilter('drive', this)">Drive</button>
+        </div>
+      </header>
+
+      <div class="content-scroll">
+        <!-- Upload Card -->
+        <section class="upload-card" id="uploadSection">
+          <h2>⚡ Tải nhạc từ YouTube / TikTok / SoundCloud → Google Drive</h2>
+          <div class="upload-row">
+            <textarea id="urlInput" rows="1" placeholder="Dán link nhạc vào đây (có thể dán nhiều link, mỗi dòng 1 link)..."></textarea>
+            <button class="btn btn-primary" id="uploadBtn" onclick="submitUpload()">⬇ Tải & Upload</button>
+          </div>
+          <div class="jobs-list" id="jobsList"></div>
+        </section>
+
+        <!-- Track List -->
+        <section id="librarySection">
+          <div class="section-head">
+            <h2>Danh sách bài hát</h2>
+            <span id="visibleCount">Đang tải...</span>
+          </div>
+          <div class="track-table" id="trackTable"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Player Bar -->
+  <footer class="player-bar">
+    <div class="now-playing" onclick="openMobileSheet()" style="cursor:pointer;">
+      <div class="track-thumb" id="nowThumb">♫</div>
+      <div class="now-meta">
+        <div class="now-title" id="nowTitle">Chưa chọn bài hát</div>
+        <div class="now-artist" id="nowArtist">Bấm vào một bài để phát trực tiếp từ Drive</div>
+      </div>
+    </div>
+
+    <div class="player-center">
+      <div class="controls">
+        <button class="ctrl-btn" id="shuffleBtn" title="Phát ngẫu nhiên" onclick="toggleShuffle()">🔀</button>
+        <button class="ctrl-btn" title="Bài trước" onclick="prevTrack()">⏮</button>
+        <button class="ctrl-btn ctrl-play" id="playPauseBtn" title="Phát / Tạm dừng (Space)" onclick="togglePlay()">▶</button>
+        <button class="ctrl-btn" title="Bài tiếp" onclick="nextTrack()">⏭</button>
+        <button class="ctrl-btn" id="repeatBtn" title="Lặp lại bài" onclick="toggleRepeat()">🔁</button>
+      </div>
+      <div class="seek-row">
+        <span id="currTime">0:00</span>
+        <input id="seekBar" type="range" min="0" max="100" value="0" step="0.1" />
+        <span id="durTime">0:00</span>
+      </div>
+    </div>
+
+    <div class="volume-box">
+      <button class="ctrl-btn" id="muteBtn" onclick="toggleMute()">🔊</button>
+      <input id="volumeBar" type="range" min="0" max="1" step="0.02" value="0.85" style="max-width: 110px;" />
+    </div>
+  </footer>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-nav">
+    <button class="active" onclick="focusSection('library')"><span>🎵</span>Kho nhạc</button>
+    <button onclick="focusSection('upload')"><span>⬇️</span>Tải nhạc</button>
+    <button onclick="syncDrive()"><span>↻</span>Đồng bộ</button>
+  </nav>
+
+  <!-- Mobile Full-Screen Now Playing Sheet -->
+  <div class="mobile-sheet" id="mobileSheet">
+    <div class="sheet-head">
+      <button class="ctrl-btn" onclick="closeMobileSheet()" style="font-size:20px;">⌄</button>
+      <span style="font-size:13px; color:var(--text-muted); font-weight:600;">ĐANG PHÁT TỪ DRIVE</span>
+      <span style="width:34px;"></span>
+    </div>
+    <div class="sheet-art" id="sheetArt">♫</div>
+    <div class="sheet-meta">
+      <div class="sheet-title" id="sheetTitle">Chưa chọn bài hát</div>
+      <div class="sheet-artist" id="sheetArtist">BKApexMusic</div>
+    </div>
+    <div class="seek-row" style="max-width:none;">
+      <span id="sheetCurrTime">0:00</span>
+      <input id="sheetSeekBar" type="range" min="0" max="100" value="0" step="0.1" />
+      <span id="sheetDurTime">0:00</span>
+    </div>
+    <div class="sheet-controls">
+      <button class="ctrl-btn" id="sheetShuffleBtn" onclick="toggleShuffle()">🔀</button>
+      <button class="ctrl-btn" onclick="prevTrack()">⏮</button>
+      <button class="ctrl-btn ctrl-play" id="sheetPlayBtn" onclick="togglePlay()">▶</button>
+      <button class="ctrl-btn" onclick="nextTrack()">⏭</button>
+      <button class="ctrl-btn" id="sheetRepeatBtn" onclick="toggleRepeat()">🔁</button>
+    </div>
+  </div>
+
+  <!-- Phone Connect QR Modal -->
+  <div class="modal-backdrop" id="phoneModal" onclick="if(event.target===this) closePhoneModal()">
+    <div class="modal-card">
+      <h3 style="font-size:17px;">📱 Mở BKApexMusic trên điện thoại</h3>
+      <p style="font-size:12.5px; color:var(--text-muted); line-height:1.5;">
+        Kết nối điện thoại cùng Wi-Fi với PC, quét mã QR hoặc mở đường dẫn dưới đây rồi chọn <b>Thêm vào màn hình chính</b> để dùng như app thật.
+      </p>
+      <div class="qr-box" id="qrBox"><span style="color:#333;font-size:12px;">Đang tạo QR...</span></div>
+      <div class="lan-url-pill" id="lanUrlText">http://...</div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-primary" style="flex:1;" onclick="copyLanUrl()">📋 Sao chép link</button>
+        <button class="btn btn-ghost" onclick="closePhoneModal()">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <audio id="audio" preload="metadata"></audio>
+  <div class="toast" id="toast"></div>
+
+  <script>
+    let allSongs = [];
+    let filteredSongs = [];
+    let currentFilter = 'all';
+    let currentSongId = null;
+    let isShuffle = false;
+    let isRepeat = false;
+    let pollTimer = null;
+
+    const audio = document.getElementById('audio');
+    const seekBar = document.getElementById('seekBar');
+    const volumeBar = document.getElementById('volumeBar');
+    audio.volume = 0.85;
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
+    function fmtTime(sec) {
+      if (!isFinite(sec) || sec < 0) return '0:00';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60).toString().padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function fmtSize(bytes) {
+      if (!bytes) return '—';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    function escapeHtml(str) {
+      return (str || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function focusSection(name) {
+      document.querySelectorAll('.nav-btn').forEach((b, i) => {
+        b.classList.toggle('active', (name === 'library' && i === 0) || (name === 'upload' && i === 1));
+      });
+      if (name === 'upload') {
+        document.getElementById('urlInput').focus();
+      } else {
+        document.getElementById('librarySection').scrollIntoView({ behavior: 'smooth' });
+      }
+    }
+
+    function setFilter(src, btn) {
+      currentFilter = src;
+      document.querySelectorAll('.pill').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      renderTracks();
+    }
+
+    async function loadSongs(refresh = false) {
+      try {
+        const res = await fetch(`/api/songs${refresh ? '?refresh=1' : ''}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Lỗi tải danh sách');
+        allSongs = data.songs || [];
+        document.getElementById('folderName').textContent = `📁 ${data.folder_name || 'Google Drive'}`;
+        document.getElementById('songCountBadge').textContent = `${data.total} bài`;
+        renderTracks();
+      } catch (err) {
+        document.getElementById('trackTable').innerHTML = `<div class="empty-state">Lỗi kết nối: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function syncDrive() {
+      const btn = document.getElementById('syncBtn');
+      btn.disabled = true;
+      btn.textContent = '↻ Đang đồng bộ...';
+      try {
+        const res = await fetch('/api/sync', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Lỗi sync');
+        allSongs = data.songs || [];
+        document.getElementById('songCountBadge').textContent = `${data.total} bài`;
+        renderTracks();
+        showToast(`Sync xong: +${data.added} bài mới, -${data.removed} bài đã xóa`);
+      } catch (err) {
+        showToast('Lỗi sync: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '↻ Đồng bộ Drive';
+      }
+    }
+
+    function renderTracks() {
+      const q = document.getElementById('searchInput').value.trim().toLowerCase();
+      filteredSongs = allSongs.filter(s => {
+        if (currentFilter !== 'all' && (s.source || 'drive') !== currentFilter) return false;
+        if (!q) return true;
+        return (s.title || '').toLowerCase().includes(q) || (s.artist || '').toLowerCase().includes(q);
+      });
+
+      document.getElementById('visibleCount').textContent = `${filteredSongs.length} / ${allSongs.length} bài`;
+      const container = document.getElementById('trackTable');
+      if (!filteredSongs.length) {
+        container.innerHTML = `<div class="empty-state">Không có bài hát nào khớp bộ lọc.</div>`;
+        return;
+      }
+
+      container.innerHTML = filteredSongs.map((s, idx) => {
+        const isPlaying = s.drive_file_id === currentSongId;
+        const src = s.source || 'drive';
+        const thumb = s.thumbnail_url
+          ? `<img src="${escapeHtml(s.thumbnail_url)}" alt="" loading="lazy" />`
+          : '♫';
+        return `
+          <div class="track-row ${isPlaying ? 'playing' : ''}" onclick="playById('${s.drive_file_id}')">
+            <div class="track-idx">${isPlaying ? '▶' : idx + 1}</div>
+            <div class="track-thumb">${thumb}</div>
+            <div class="track-meta">
+              <div class="track-title">${escapeHtml(s.title || s.file_name)}</div>
+              <div class="track-artist">${escapeHtml(s.artist || 'Không rõ nghệ sĩ')}</div>
+            </div>
+            <div class="source-tag source-${escapeHtml(src)}">${escapeHtml(src)}</div>
+            <div class="track-size">${fmtSize(s.size)}</div>
+            <button class="del-btn" title="Xóa bài khỏi Drive" onclick="deleteSong(event, '${s.drive_file_id}', '${escapeHtml(s.title || s.file_name).replace(/'/g, "\\'")}')">🗑</button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function updateMediaSession(song) {
+      if (!('mediaSession' in navigator)) return;
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: song.title || song.file_name || 'BKApexMusic',
+        artist: song.artist || 'BKApexMusic Drive',
+        album: 'BKApexMusic',
+        artwork: song.thumbnail_url ? [{ src: song.thumbnail_url, sizes: '512x512', type: 'image/jpeg' }] : [{ src: '/icon.svg', sizes: '512x512', type: 'image/svg+xml' }],
+      });
+      navigator.mediaSession.setActionHandler('play', () => audio.play());
+      navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+      navigator.mediaSession.setActionHandler('previoustrack', prevTrack);
+      navigator.mediaSession.setActionHandler('nexttrack', nextTrack);
+      navigator.mediaSession.setActionHandler('seekto', (details) => {
+        if (details.seekTime != null && isFinite(audio.duration)) {
+          audio.currentTime = details.seekTime;
+        }
+      });
+    }
+
+    function openMobileSheet() {
+      if (window.innerWidth > 880) return;
+      document.getElementById('mobileSheet').classList.add('open');
+    }
+    function closeMobileSheet() {
+      document.getElementById('mobileSheet').classList.remove('open');
+    }
+
+    let cachedLanUrl = '';
+    async function openPhoneModal() {
+      document.getElementById('phoneModal').classList.add('open');
+      try {
+        const res = await fetch('/api/server-info');
+        const info = await res.json();
+        cachedLanUrl = info.lan_url;
+        document.getElementById('lanUrlText').textContent = cachedLanUrl;
+        const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(cachedLanUrl)}`;
+        document.getElementById('qrBox').innerHTML = `<img src="${qrSrc}" alt="QR Code" />`;
+      } catch (err) {
+        document.getElementById('lanUrlText').textContent = 'Không lấy được IP LAN';
+      }
+    }
+    function closePhoneModal() {
+      document.getElementById('phoneModal').classList.remove('open');
+    }
+    async function copyLanUrl() {
+      if (!cachedLanUrl) return;
+      try {
+        await navigator.clipboard.writeText(cachedLanUrl);
+        showToast('Đã sao chép link LAN: ' + cachedLanUrl);
+      } catch (_) {
+        showToast(cachedLanUrl);
+      }
+    }
+
+    function playById(fileId) {
+      const song = allSongs.find(s => s.drive_file_id === fileId);
+      if (!song) return;
+      currentSongId = fileId;
+      const title = song.title || song.file_name;
+      const artist = song.artist || 'Google Drive';
+      const thumbHtml = song.thumbnail_url
+        ? `<img src="${escapeHtml(song.thumbnail_url)}" alt="" />`
+        : '♫';
+      document.getElementById('nowTitle').textContent = title;
+      document.getElementById('nowArtist').textContent = artist;
+      document.getElementById('nowThumb').innerHTML = thumbHtml;
+      document.getElementById('sheetTitle').textContent = title;
+      document.getElementById('sheetArtist').textContent = artist;
+      document.getElementById('sheetArt').innerHTML = thumbHtml;
+      audio.src = `/api/stream/${encodeURIComponent(fileId)}`;
+      audio.play().catch(err => showToast('Không phát được: ' + err.message));
+      updateMediaSession(song);
+      renderTracks();
+    }
+
+    function togglePlay() {
+      if (!audio.src) {
+        if (filteredSongs.length) playById(filteredSongs[0].drive_file_id);
+        return;
+      }
+      if (audio.paused) audio.play();
+      else audio.pause();
+    }
+
+    function nextTrack() {
+      if (!filteredSongs.length) return;
+      if (isShuffle) {
+        const rand = filteredSongs[Math.floor(Math.random() * filteredSongs.length)];
+        playById(rand.drive_file_id);
+        return;
+      }
+      const idx = filteredSongs.findIndex(s => s.drive_file_id === currentSongId);
+      const next = filteredSongs[(idx + 1) % filteredSongs.length];
+      playById(next.drive_file_id);
+    }
+
+    function prevTrack() {
+      if (!filteredSongs.length) return;
+      const idx = filteredSongs.findIndex(s => s.drive_file_id === currentSongId);
+      const prev = filteredSongs[(idx - 1 + filteredSongs.length) % filteredSongs.length];
+      playById(prev.drive_file_id);
+    }
+
+    function toggleShuffle() {
+      isShuffle = !isShuffle;
+      document.getElementById('shuffleBtn').classList.toggle('active', isShuffle);
+      document.getElementById('sheetShuffleBtn').classList.toggle('active', isShuffle);
+    }
+
+    function toggleRepeat() {
+      isRepeat = !isRepeat;
+      audio.loop = isRepeat;
+      document.getElementById('repeatBtn').classList.toggle('active', isRepeat);
+      document.getElementById('sheetRepeatBtn').classList.toggle('active', isRepeat);
+    }
+
+    function toggleMute() {
+      audio.muted = !audio.muted;
+      document.getElementById('muteBtn').textContent = audio.muted ? '🔇' : '🔊';
+    }
+
+    const sheetSeekBar = document.getElementById('sheetSeekBar');
+    audio.addEventListener('play', () => {
+      document.getElementById('playPauseBtn').textContent = '⏸';
+      document.getElementById('sheetPlayBtn').textContent = '⏸';
+    });
+    audio.addEventListener('pause', () => {
+      document.getElementById('playPauseBtn').textContent = '▶';
+      document.getElementById('sheetPlayBtn').textContent = '▶';
+    });
+    audio.addEventListener('ended', () => { if (!isRepeat) nextTrack(); });
+    audio.addEventListener('timeupdate', () => {
+      if (!isFinite(audio.duration)) return;
+      const pct = (audio.currentTime / audio.duration) * 100;
+      seekBar.value = pct;
+      sheetSeekBar.value = pct;
+      const c = fmtTime(audio.currentTime);
+      const d = fmtTime(audio.duration);
+      document.getElementById('currTime').textContent = c;
+      document.getElementById('durTime').textContent = d;
+      document.getElementById('sheetCurrTime').textContent = c;
+      document.getElementById('sheetDurTime').textContent = d;
+    });
+
+    seekBar.addEventListener('input', () => {
+      if (isFinite(audio.duration)) {
+        audio.currentTime = (seekBar.value / 100) * audio.duration;
+      }
+    });
+    sheetSeekBar.addEventListener('input', () => {
+      if (isFinite(audio.duration)) {
+        audio.currentTime = (sheetSeekBar.value / 100) * audio.duration;
+      }
+    });
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+
+    volumeBar.addEventListener('input', () => {
+      audio.volume = parseFloat(volumeBar.value);
+      audio.muted = audio.volume === 0;
+      document.getElementById('muteBtn').textContent = audio.muted ? '🔇' : '🔊';
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+      if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+      if (e.code === 'ArrowRight' && isFinite(audio.duration)) audio.currentTime = Math.min(audio.duration, audio.currentTime + 5);
+      if (e.code === 'ArrowLeft') audio.currentTime = Math.max(0, audio.currentTime - 5);
+    });
+
+    async function deleteSong(ev, fileId, title) {
+      ev.stopPropagation();
+      if (!confirm(`Chuyển bài "${title}" vào thùng rác trên Google Drive?`)) return;
+      try {
+        const res = await fetch(`/api/songs/${encodeURIComponent(fileId)}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Xóa thất bại');
+        allSongs = allSongs.filter(s => s.drive_file_id !== fileId);
+        document.getElementById('songCountBadge').textContent = `${data.total} bài`;
+        renderTracks();
+        showToast(`Đã xóa "${title}"`);
+      } catch (err) {
+        showToast('Lỗi xóa: ' + err.message);
+      }
+    }
+
+    async function submitUpload() {
+      const input = document.getElementById('urlInput');
+      const urls = input.value.trim();
+      if (!urls) return showToast('Vui lòng dán link nhạc vào ô trước!');
+      const btn = document.getElementById('uploadBtn');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ urls }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Lỗi tạo tác vụ');
+        input.value = '';
+        showToast(`Đã thêm ${data.jobs.length} link vào hàng đợi tải!`);
+        pollJobs();
+      } catch (err) {
+        showToast('Lỗi: ' + err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    let lastDoneCount = 0;
+    async function pollJobs() {
+      try {
+        const res = await fetch('/api/jobs');
+        const data = await res.json();
+        const jobs = data.jobs || [];
+        const container = document.getElementById('jobsList');
+        if (!jobs.length) {
+          container.innerHTML = '';
+          return;
+        }
+        container.innerHTML = jobs.slice(0, 6).map(j => `
+          <div class="job-item">
+            <div class="job-info">
+              <div class="job-title">${escapeHtml(j.title ? (j.artist ? j.artist + ' - ' + j.title : j.title) : j.url)}</div>
+              <div class="job-msg">${escapeHtml(j.message)}</div>
+            </div>
+            <span class="badge badge-${escapeHtml(j.status)}">${escapeHtml(j.status)}</span>
+          </div>
+        `).join('');
+
+        const doneCount = jobs.filter(j => j.status === 'done').length;
+        if (doneCount > lastDoneCount) {
+          lastDoneCount = doneCount;
+          loadSongs(false);
+        }
+
+        const hasActive = jobs.some(j => ['queued', 'expanding', 'downloading', 'uploading'].includes(j.status));
+        clearTimeout(pollTimer);
+        if (hasActive) {
+          pollTimer = setTimeout(pollJobs, 1800);
+        }
+      } catch (_) {}
+    }
+
+    loadSongs();
+    pollJobs();
+  </script>
+</body>
+</html>
