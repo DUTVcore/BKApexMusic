@@ -32,8 +32,63 @@ jobs:
         working-directory: mobile_app
         run: |
           flutter create --platforms=android --org com.dutvcore --project-name bkapexmusic .
+          python3 -m pip install -q pillow --break-system-packages 2>/dev/null || python3 -m pip install -q pillow
           python3 - <<'PY'
           from pathlib import Path
+          from PIL import Image
+
+          # 1. Sinh trọn bộ icon launcher & Android Adaptive Icon từ assets/logo.png & assets/logo_foreground.png
+          res_dir = Path("android/app/src/main/res")
+          logo_master = Image.open("assets/logo.png").convert("RGBA")
+          logo_fg = Image.open("assets/logo_foreground.png").convert("RGBA")
+
+          for folder, px in [
+              ("mipmap-mdpi", 48),
+              ("mipmap-hdpi", 72),
+              ("mipmap-xhdpi", 96),
+              ("mipmap-xxhdpi", 144),
+              ("mipmap-xxxhdpi", 192),
+          ]:
+              out = res_dir / folder
+              out.mkdir(parents=True, exist_ok=True)
+              resized = logo_master.resize((px, px), Image.Resampling.LANCZOS)
+              resized.save(out / "ic_launcher.png", format="PNG")
+              resized.save(out / "ic_launcher_round.png", format="PNG")
+
+          for folder, px in [
+              ("drawable-mdpi", 108),
+              ("drawable-hdpi", 162),
+              ("drawable-xhdpi", 216),
+              ("drawable-xxhdpi", 324),
+              ("drawable-xxxhdpi", 432),
+          ]:
+              out = res_dir / folder
+              out.mkdir(parents=True, exist_ok=True)
+              logo_fg.resize((px, px), Image.Resampling.LANCZOS).save(
+                  out / "ic_launcher_foreground.png", format="PNG"
+              )
+
+          values_dir = res_dir / "values"
+          values_dir.mkdir(parents=True, exist_ok=True)
+          (values_dir / "ic_launcher_background.xml").write_text(
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<resources>\n'
+              '    <color name="ic_launcher_background">#000000</color>\n'
+              '</resources>\n',
+              encoding="utf-8",
+          )
+
+          anydpi = res_dir / "mipmap-anydpi-v26"
+          anydpi.mkdir(parents=True, exist_ok=True)
+          adaptive_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '    <background android:drawable="@color/ic_launcher_background"/>\n'
+              '    <foreground android:drawable="@drawable/ic_launcher_foreground"/>\n'
+              '</adaptive-icon>\n'
+          )
+          (anydpi / "ic_launcher.xml").write_text(adaptive_xml, encoding="utf-8")
+          (anydpi / "ic_launcher_round.xml").write_text(adaptive_xml, encoding="utf-8")
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           text = manifest.read_text(encoding="utf-8")
@@ -63,6 +118,11 @@ jobs:
               text = text.replace("<application", perm_lines + "\n    <application", 1)
 
           text = text.replace('android:label="bkapexmusic"', 'android:label="BKApexMusic"')
+          if 'android:roundIcon=' not in text:
+              text = text.replace(
+                  'android:icon="@mipmap/ic_launcher"',
+                  'android:icon="@mipmap/ic_launcher"\n        android:roundIcon="@mipmap/ic_launcher_round"',
+              )
 
           # Đăng ký BKApexMusic làm ứng dụng Nhạc mặc định (APP_MUSIC, MUSIC_PLAYER & mở file audio/*)
           music_intent_filters = (

@@ -309,11 +309,19 @@ class _HomeShellState extends State<HomeShell> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF0D111A),
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.music_note_rounded, color: Color(0xFF10B981)),
-            SizedBox(width: 8),
-            Text('BKApexMusic', style: TextStyle(fontWeight: FontWeight.bold)),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(7),
+              child: Image.asset(
+                'assets/logo.png',
+                width: 28,
+                height: 28,
+                fit: BoxFit.cover,
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Text('BKApexMusic', style: TextStyle(fontWeight: FontWeight.bold)),
           ],
         ),
         actions: [
@@ -470,15 +478,22 @@ class _HomeShellState extends State<HomeShell> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                width: 82,
-                height: 82,
+                width: 92,
+                height: 92,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(24),
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF10B981), Color(0xFF38BDF8)],
-                  ),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x55E11D48),
+                      blurRadius: 28,
+                      spreadRadius: 2,
+                    ),
+                  ],
                 ),
-                child: const Icon(Icons.music_note_rounded, size: 44, color: Colors.black),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(24),
+                  child: Image.asset('assets/logo.png', fit: BoxFit.cover),
+                ),
               ),
               const SizedBox(height: 24),
               const Text(
@@ -669,14 +684,15 @@ class _FullPlayerSheet extends StatelessWidget {
                   child: Container(
                     width: 240,
                     height: 240,
-                    color: const Color(0xFF1A2234),
+                    color: Colors.black,
                     child: song.thumbnailUrl != null
-                        ? Image.network(song.thumbnailUrl!, fit: BoxFit.cover)
-                        : const Icon(
-                            Icons.music_note_rounded,
-                            size: 88,
-                            color: Color(0xFF10B981),
-                          ),
+                        ? Image.network(
+                            song.thumbnailUrl!,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) =>
+                                Image.asset('assets/logo.png', fit: BoxFit.cover),
+                          )
+                        : Image.asset('assets/logo.png', fit: BoxFit.cover),
                   ),
                 ),
                 const SizedBox(height: 24),

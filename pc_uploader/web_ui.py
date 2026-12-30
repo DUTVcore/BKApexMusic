@@ -250,6 +250,11 @@ def pwa_icon() -> FileResponse:
     return FileResponse(STATIC_DIR / "icon.svg", media_type="image/svg+xml")
 
 
+@app.get("/logo.png")
+def pwa_logo_png() -> FileResponse:
+    return FileResponse(STATIC_DIR / "logo.png", media_type="image/png")
+
+
 @app.get("/api/server-info")
 def server_info() -> dict[str, Any]:
     lan_ip = _detect_lan_ip()

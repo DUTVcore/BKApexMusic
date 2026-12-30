@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
@@ -6,6 +7,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../models/song.dart';
 import 'drive_service.dart';
@@ -34,7 +36,10 @@ class ApexAudioHandler extends BaseAudioHandler with SeekHandler {
     );
   }
 
-  void updateNowPlaying(Song song, Duration? duration) {
+  void updateNowPlaying(Song song, Duration? duration, {Uri? fallbackArtUri}) {
+    final remoteArt = song.thumbnailUrl != null && song.thumbnailUrl!.isNotEmpty
+        ? Uri.tryParse(song.thumbnailUrl!)
+        : null;
     mediaItem.add(
       MediaItem(
         id: song.driveFileId,
@@ -42,9 +47,7 @@ class ApexAudioHandler extends BaseAudioHandler with SeekHandler {
         title: song.title,
         artist: song.displayArtist,
         duration: duration,
-        artUri: song.thumbnailUrl != null && song.thumbnailUrl!.isNotEmpty
-            ? Uri.tryParse(song.thumbnailUrl!)
-            : null,
+        artUri: remoteArt ?? fallbackArtUri,
       ),
     );
     broadcastCurrentState();
@@ -133,6 +136,7 @@ class MusicPlayerController extends ChangeNotifier {
   final DriveService drive;
   final AudioPlayer player = AudioPlayer();
   ApexAudioHandler? _audioHandler;
+  Uri? _defaultArtUri;
   late final Future<void> _audioReady;
   StreamSubscription<dynamic>? _externalAudioSub;
 
@@ -179,6 +183,15 @@ class MusicPlayerController extends ChangeNotifier {
       debugPrint('AudioSession configure error: $e');
     }
     try {
+      final bytes = await rootBundle.load('assets/logo.png');
+      final dir = await getTemporaryDirectory();
+      final artFile = File('${dir.path}/bkapex_logo_art_v1.png');
+      if (!await artFile.exists()) {
+        await artFile.writeAsBytes(bytes.buffer.asUint8List(), flush: true);
+      }
+      _defaultArtUri = Uri.file(artFile.path);
+    } catch (_) {}
+    try {
       _audioHandler = await AudioService.init(
         builder: () => ApexAudioHandler(this),
         config: const AudioServiceConfig(
@@ -186,7 +199,7 @@ class MusicPlayerController extends ChangeNotifier {
           androidNotificationChannelName: 'BKApexMusic Playback',
           androidNotificationChannelDescription:
               'Điều khiển phát nhạc nền & màn hình khóa BKApexMusic',
-          notificationColor: Color(0xFF10B981),
+          notificationColor: Color(0xFFE11D48),
           // Giữ foreground media notification khi pause giống SoundCloud/Spotify
           // và tránh lỗi ForegroundServiceStartNotAllowedException trên Android 12+
           androidNotificationOngoing: false,
@@ -255,7 +268,11 @@ class MusicPlayerController extends ChangeNotifier {
     try {
       await _audioReady;
       final dur = await player.setFilePath(filePath);
-      _audioHandler?.updateNowPlaying(localSong, dur ?? player.duration);
+      _audioHandler?.updateNowPlaying(
+        localSong,
+        dur ?? player.duration,
+        fallbackArtUri: _defaultArtUri,
+      );
       unawaited(player.play());
     } catch (e) {
       errorMessage = 'Không mở được tệp nhạc: $e';
@@ -329,7 +346,11 @@ class MusicPlayerController extends ChangeNotifier {
           );
         }
       }
-      _audioHandler?.updateNowPlaying(song, dur ?? player.duration);
+      _audioHandler?.updateNowPlaying(
+        song,
+        dur ?? player.duration,
+        fallbackArtUri: _defaultArtUri,
+      );
       // Không await player.play() vô hạn vì just_audio trả Future khi bài dừng/hết
       unawaited(player.play());
     } catch (e) {
