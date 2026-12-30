@@ -86,7 +86,7 @@ venv\Scripts\python.exe uploader.py login
 venv\Scripts\python.exe web_ui.py
 ```
 Hoặc bấm đúp `pc_uploader\run_ui.bat`:
-- Trên PC: mở `http://127.0.0.1:8765`
+- Trên PC: mở `http://127.0.0.1:8787`
 - Trên điện thoại cùng Wi-Fi (PWA): bấm **📱 Mở trên điện thoại** trên giao diện PC để quét mã QR → chọn **Thêm vào màn hình chính**.
 
 ### 2. Cài App Android (Flutter APK)

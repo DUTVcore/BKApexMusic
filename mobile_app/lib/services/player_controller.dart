@@ -4,21 +4,34 @@ import 'dart:math';
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/song.dart';
 import 'drive_service.dart';
 
-/// Kết nối trực tiếp `AudioPlayer` (just_audio 0.10.6) với thanh điều khiển
-/// thông báo & màn hình khóa Android (`audio_service 0.18.19`), không qua
-/// `just_audio_background` để tránh xung đột `JustAudioPlatform`.
+/// Kết nối trực tiếp `AudioPlayer` (just_audio) với thanh điều khiển thông báo,
+/// màn hình khóa & Dynamic Island Android (`audio_service`), đồng bộ đầy đủ cả
+/// `playbackEventStream`, `playerStateStream` (Play/Pause) và `durationStream`.
 class ApexAudioHandler extends BaseAudioHandler with SeekHandler {
   final MusicPlayerController controller;
+  final List<StreamSubscription<dynamic>> _subs = <StreamSubscription<dynamic>>[];
 
   ApexAudioHandler(this.controller) {
-    controller.player.playbackEventStream
-        .map(_transformEvent)
-        .pipe(playbackState);
+    final p = controller.player;
+    _subs.add(p.playbackEventStream.listen((_) => broadcastCurrentState()));
+    // Quan trọng: playbackEventStream không bắn khi đổi trạng thái Play/Pause,
+    // phải nghe thêm playerStateStream để Android MediaSession hiện popup ngay!
+    _subs.add(p.playerStateStream.listen((_) => broadcastCurrentState()));
+    _subs.add(p.positionDiscontinuityStream.listen((_) => broadcastCurrentState()));
+    _subs.add(
+      p.durationStream.listen((dur) {
+        final item = mediaItem.value;
+        if (dur != null && item != null && item.duration != dur) {
+          mediaItem.add(item.copyWith(duration: dur));
+        }
+      }),
+    );
   }
 
   void updateNowPlaying(Song song, Duration? duration) {
@@ -34,19 +47,66 @@ class ApexAudioHandler extends BaseAudioHandler with SeekHandler {
             : null,
       ),
     );
+    broadcastCurrentState();
+  }
+
+  void broadcastCurrentState() {
+    final p = controller.player;
+    final playing = p.playing;
+    playbackState.add(
+      PlaybackState(
+        controls: [
+          MediaControl.skipToPrevious,
+          if (playing) MediaControl.pause else MediaControl.play,
+          MediaControl.skipToNext,
+        ],
+        systemActions: const {
+          MediaAction.seek,
+          MediaAction.seekForward,
+          MediaAction.seekBackward,
+          MediaAction.playPause,
+        },
+        androidCompactActionIndices: const [0, 1, 2],
+        processingState: const {
+          ProcessingState.idle: AudioProcessingState.idle,
+          ProcessingState.loading: AudioProcessingState.loading,
+          ProcessingState.buffering: AudioProcessingState.buffering,
+          ProcessingState.ready: AudioProcessingState.ready,
+          ProcessingState.completed: AudioProcessingState.completed,
+        }[p.processingState]!,
+        playing: playing,
+        updatePosition: p.position,
+        bufferedPosition: p.bufferedPosition,
+        speed: p.speed,
+        queueIndex: p.currentIndex ?? 0,
+      ),
+    );
   }
 
   @override
-  Future<void> play() => controller.player.play();
+  Future<void> play() async {
+    unawaited(controller.player.play());
+    broadcastCurrentState();
+  }
 
   @override
-  Future<void> pause() => controller.player.pause();
+  Future<void> pause() async {
+    await controller.player.pause();
+    broadcastCurrentState();
+  }
 
   @override
-  Future<void> seek(Duration position) => controller.player.seek(position);
+  Future<void> seek(Duration position) async {
+    await controller.player.seek(position);
+    broadcastCurrentState();
+  }
 
   @override
-  Future<void> stop() => controller.player.stop();
+  Future<void> stop() async {
+    await controller.player.stop();
+    broadcastCurrentState();
+    await super.stop();
+  }
 
   @override
   Future<void> skipToNext() => controller.playNext();
@@ -54,40 +114,27 @@ class ApexAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> skipToPrevious() => controller.playPrevious();
 
-  PlaybackState _transformEvent(PlaybackEvent event) {
-    final p = controller.player;
-    return PlaybackState(
-      controls: [
-        MediaControl.skipToPrevious,
-        if (p.playing) MediaControl.pause else MediaControl.play,
-        MediaControl.skipToNext,
-      ],
-      systemActions: const {
-        MediaAction.seek,
-        MediaAction.seekForward,
-        MediaAction.seekBackward,
-      },
-      androidCompactActionIndices: const [0, 1, 2],
-      processingState: const {
-        ProcessingState.idle: AudioProcessingState.idle,
-        ProcessingState.loading: AudioProcessingState.loading,
-        ProcessingState.buffering: AudioProcessingState.buffering,
-        ProcessingState.ready: AudioProcessingState.ready,
-        ProcessingState.completed: AudioProcessingState.completed,
-      }[p.processingState]!,
-      playing: p.playing,
-      updatePosition: p.position,
-      bufferedPosition: p.bufferedPosition,
-      speed: p.speed,
-      queueIndex: event.currentIndex,
-    );
+  Future<void> disposeHandler() async {
+    for (final s in _subs) {
+      await s.cancel();
+    }
+    _subs.clear();
   }
 }
 
 class MusicPlayerController extends ChangeNotifier {
+  static const _externalAudioMethod = MethodChannel(
+    'com.dutvcore.bkapexmusic/external_audio',
+  );
+  static const _externalAudioEvents = EventChannel(
+    'com.dutvcore.bkapexmusic/external_audio_stream',
+  );
+
   final DriveService drive;
   final AudioPlayer player = AudioPlayer();
   ApexAudioHandler? _audioHandler;
+  late final Future<void> _audioReady;
+  StreamSubscription<dynamic>? _externalAudioSub;
 
   List<Song> queue = <Song>[];
   Song? currentSong;
@@ -104,7 +151,8 @@ class MusicPlayerController extends ChangeNotifier {
   final Random _random = Random();
 
   MusicPlayerController(this.drive) {
-    _initAudioSystem();
+    _audioReady = _initAudioSystem();
+    _initExternalAudioListener();
     player.playerStateStream.listen((state) {
       if (state.processingState == ProcessingState.completed) {
         if (stopAfterCurrentTrack) {
@@ -126,6 +174,7 @@ class MusicPlayerController extends ChangeNotifier {
     try {
       final session = await AudioSession.instance;
       await session.configure(const AudioSessionConfiguration.music());
+      session.becomingNoisyEventStream.listen((_) => player.pause());
     } catch (e) {
       debugPrint('AudioSession configure error: $e');
     }
@@ -135,12 +184,84 @@ class MusicPlayerController extends ChangeNotifier {
         config: const AudioServiceConfig(
           androidNotificationChannelId: 'com.dutvcore.bkapexmusic.channel.audio',
           androidNotificationChannelName: 'BKApexMusic Playback',
+          androidNotificationChannelDescription:
+              'Điều khiển phát nhạc nền & màn hình khóa BKApexMusic',
+          notificationColor: Color(0xFF10B981),
+          // Giữ foreground media notification khi pause giống SoundCloud/Spotify
+          // và tránh lỗi ForegroundServiceStartNotAllowedException trên Android 12+
           androidNotificationOngoing: false,
-          androidStopForegroundOnPause: true,
+          androidStopForegroundOnPause: false,
         ),
       );
     } catch (e) {
       debugPrint('AudioService init skipped (direct playback still active): $e');
+    }
+  }
+
+  void _initExternalAudioListener() {
+    try {
+      _externalAudioSub = _externalAudioEvents
+          .receiveBroadcastStream()
+          .listen((event) {
+        if (event is Map) {
+          final path = event['path']?.toString();
+          final title = event['title']?.toString();
+          if (path != null && path.isNotEmpty) {
+            unawaited(playExternalLocalFile(path, title: title));
+          }
+        }
+      }, onError: (_) {});
+
+      unawaited(
+        _externalAudioMethod
+            .invokeMapMethod<String, dynamic>('getInitialAudioFile')
+            .then((data) {
+          if (data != null) {
+            final path = data['path']?.toString();
+            final title = data['title']?.toString();
+            if (path != null && path.isNotEmpty) {
+              unawaited(playExternalLocalFile(path, title: title));
+            }
+          }
+        }).catchError((_) {}),
+      );
+    } catch (_) {
+      // Bỏ qua trong môi trường widget test hoặc nền tảng không có kênh native
+    }
+  }
+
+  /// Phát file nhạc được mở từ trình quản lý file khi đặt BKApexMusic làm app Nhạc mặc định.
+  Future<void> playExternalLocalFile(String filePath, {String? title}) async {
+    final cleanTitle = (title != null && title.trim().isNotEmpty)
+        ? title.trim().replaceAll(RegExp(r'\.[a-zA-Z0-9]{2,4}$'), '')
+        : 'Tệp âm thanh';
+    final localSong = Song(
+      id: 'local:$filePath',
+      title: cleanTitle,
+      artist: 'Thiết bị của bạn',
+      source: 'local',
+      driveFileId: 'local:$filePath',
+      fileName: title ?? cleanTitle,
+    );
+
+    currentSong = localSong;
+    if (!queue.any((s) => s.driveFileId == localSong.driveFileId)) {
+      queue = <Song>[localSong, ...queue];
+    }
+    isLoadingTrack = true;
+    errorMessage = null;
+    notifyListeners();
+
+    try {
+      await _audioReady;
+      final dur = await player.setFilePath(filePath);
+      _audioHandler?.updateNowPlaying(localSong, dur ?? player.duration);
+      unawaited(player.play());
+    } catch (e) {
+      errorMessage = 'Không mở được tệp nhạc: $e';
+    } finally {
+      isLoadingTrack = false;
+      notifyListeners();
     }
   }
 
@@ -181,24 +302,32 @@ class MusicPlayerController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      await _audioReady;
       Duration? dur;
-      final cached = await drive.cachedFileFor(song.driveFileId);
-      if (await cached.exists() && await cached.length() > 1024) {
-        try {
-          dur = await player.setFilePath(cached.path);
-        } catch (cacheErr) {
-          debugPrint('Cached file corrupted, falling back to Drive stream: $cacheErr');
-          await cached.delete();
+      if (song.driveFileId.startsWith('local:')) {
+        final localPath = song.driveFileId.substring('local:'.length);
+        dur = await player.setFilePath(localPath);
+      } else {
+        final cached = await drive.cachedFileFor(song.driveFileId);
+        if (await cached.exists() && await cached.length() > 1024) {
+          try {
+            dur = await player.setFilePath(cached.path);
+          } catch (cacheErr) {
+            debugPrint(
+              'Cached file corrupted, falling back to Drive stream: $cacheErr',
+            );
+            await cached.delete();
+            final headers = await drive.authHeaders();
+            dur = await player.setAudioSource(
+              AudioSource.uri(drive.mediaUri(song.driveFileId), headers: headers),
+            );
+          }
+        } else {
           final headers = await drive.authHeaders();
           dur = await player.setAudioSource(
             AudioSource.uri(drive.mediaUri(song.driveFileId), headers: headers),
           );
         }
-      } else {
-        final headers = await drive.authHeaders();
-        dur = await player.setAudioSource(
-          AudioSource.uri(drive.mediaUri(song.driveFileId), headers: headers),
-        );
       }
       _audioHandler?.updateNowPlaying(song, dur ?? player.duration);
       // Không await player.play() vô hạn vì just_audio trả Future khi bài dừng/hết
@@ -221,6 +350,7 @@ class MusicPlayerController extends ChangeNotifier {
     } else {
       unawaited(player.play());
     }
+    _audioHandler?.broadcastCurrentState();
     notifyListeners();
   }
 
@@ -231,7 +361,9 @@ class MusicPlayerController extends ChangeNotifier {
       await playSong(next);
       return;
     }
-    final idx = queue.indexWhere((s) => s.driveFileId == currentSong?.driveFileId);
+    final idx = queue.indexWhere(
+      (s) => s.driveFileId == currentSong?.driveFileId,
+    );
     final nextIdx = idx < 0 ? 0 : (idx + 1) % queue.length;
     await playSong(queue[nextIdx]);
   }
@@ -242,7 +374,9 @@ class MusicPlayerController extends ChangeNotifier {
       await player.seek(Duration.zero);
       return;
     }
-    final idx = queue.indexWhere((s) => s.driveFileId == currentSong?.driveFileId);
+    final idx = queue.indexWhere(
+      (s) => s.driveFileId == currentSong?.driveFileId,
+    );
     final prevIdx = idx <= 0 ? queue.length - 1 : idx - 1;
     await playSong(queue[prevIdx]);
   }
@@ -260,6 +394,8 @@ class MusicPlayerController extends ChangeNotifier {
   @override
   void dispose() {
     _sleepTimer?.cancel();
+    _externalAudioSub?.cancel();
+    _audioHandler?.disposeHandler();
     player.dispose();
     super.dispose();
   }

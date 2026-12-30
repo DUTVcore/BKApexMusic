@@ -226,7 +226,7 @@ def _detect_lan_ip() -> str:
         return "127.0.0.1"
 
 
-_server_port: int = 8765
+_server_port: int = 8787
 
 
 # ------------------------------------------------------------------ routes
@@ -477,7 +477,7 @@ def main() -> None:
     global _server_port
     parser = argparse.ArgumentParser(description="BKApexMusic PC Web UI")
     parser.add_argument("--host", default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
 

@@ -51,6 +51,8 @@ jobs:
               "android.permission.FOREGROUND_SERVICE",
               "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
               "android.permission.POST_NOTIFICATIONS",
+              "android.permission.READ_MEDIA_AUDIO",
+              "android.permission.READ_EXTERNAL_STORAGE",
           ]
           perm_lines = "\n".join(
               f'    <uses-permission android:name="{p}"/>'
@@ -61,10 +63,32 @@ jobs:
               text = text.replace("<application", perm_lines + "\n    <application", 1)
 
           text = text.replace('android:label="bkapexmusic"', 'android:label="BKApexMusic"')
-          text = text.replace(
-              'android:name=".MainActivity"',
-              'android:name="com.ryanheise.audioservice.AudioServiceActivity"',
+
+          # Đăng ký BKApexMusic làm ứng dụng Nhạc mặc định (APP_MUSIC, MUSIC_PLAYER & mở file audio/*)
+          music_intent_filters = (
+              '            <intent-filter>\n'
+              '                <action android:name="android.intent.action.MAIN"/>\n'
+              '                <category android:name="android.intent.category.APP_MUSIC"/>\n'
+              '                <category android:name="android.intent.category.DEFAULT"/>\n'
+              '            </intent-filter>\n'
+              '            <intent-filter>\n'
+              '                <action android:name="android.intent.action.MUSIC_PLAYER"/>\n'
+              '                <category android:name="android.intent.category.DEFAULT"/>\n'
+              '            </intent-filter>\n'
+              '            <intent-filter>\n'
+              '                <action android:name="android.intent.action.VIEW"/>\n'
+              '                <category android:name="android.intent.category.DEFAULT"/>\n'
+              '                <category android:name="android.intent.category.BROWSABLE"/>\n'
+              '                <data android:scheme="content"/>\n'
+              '                <data android:scheme="file"/>\n'
+              '                <data android:mimeType="audio/*"/>\n'
+              '                <data android:mimeType="application/ogg"/>\n'
+              '                <data android:mimeType="application/x-ogg"/>\n'
+              '                <data android:mimeType="application/itunes"/>\n'
+              '            </intent-filter>\n'
           )
+          if "android.intent.category.APP_MUSIC" not in text:
+              text = text.replace("</activity>", music_intent_filters + "        </activity>", 1)
 
           service_block = (
               '\n        <service\n'
@@ -89,6 +113,133 @@ jobs:
               text = text.replace("</application>", service_block + "\n    </application>", 1)
 
           manifest.write_text(text, encoding="utf-8")
+
+          # Ghi MainActivity.kt kế thừa AudioServiceActivity + tự xin quyền POST_NOTIFICATIONS (Android 13+)
+          # + nhận file audio/* khi mở bằng ứng dụng Nhạc mặc định
+          kt_path = Path("android/app/src/main/kotlin/com/dutvcore/bkapexmusic/MainActivity.kt")
+          kt_path.parent.mkdir(parents=True, exist_ok=True)
+          kt_path.write_text(
+              '''package com.dutvcore.bkapexmusic
+
+          import android.Manifest
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.provider.OpenableColumns
+          import com.ryanheise.audioservice.AudioServiceActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.EventChannel
+          import io.flutter.plugin.common.MethodChannel
+          import java.io.File
+
+          class MainActivity : AudioServiceActivity() {
+              companion object {
+                  private const val METHOD_CHANNEL = "com.dutvcore.bkapexmusic/external_audio"
+                  private const val EVENT_CHANNEL = "com.dutvcore.bkapexmusic/external_audio_stream"
+                  private const val REQ_POST_NOTIFICATIONS = 1001
+              }
+
+              private var initialAudio: Map<String, String>? = null
+              private var audioEventSink: EventChannel.EventSink? = null
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  requestNotificationPermissionIfNeeded()
+                  initialAudio = resolveAudioIntent(intent)
+              }
+
+              override fun onNewIntent(intent: Intent) {
+                  super.onNewIntent(intent)
+                  setIntent(intent)
+                  val resolved = resolveAudioIntent(intent)
+                  if (resolved != null) {
+                      val sink = audioEventSink
+                      if (sink != null) {
+                          sink.success(resolved)
+                      } else {
+                          initialAudio = resolved
+                      }
+                  }
+              }
+
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, METHOD_CHANNEL)
+                      .setMethodCallHandler { call, result ->
+                          when (call.method) {
+                              "getInitialAudioFile" -> {
+                                  val item = initialAudio
+                                  initialAudio = null
+                                  result.success(item)
+                              }
+                              else -> result.notImplemented()
+                          }
+                      }
+
+                  EventChannel(flutterEngine.dartExecutor.binaryMessenger, EVENT_CHANNEL)
+                      .setStreamHandler(object : EventChannel.StreamHandler {
+                          override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                              audioEventSink = events
+                          }
+
+                          override fun onCancel(arguments: Any?) {
+                              audioEventSink = null
+                          }
+                      })
+              }
+
+              private fun requestNotificationPermissionIfNeeded() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                          != PackageManager.PERMISSION_GRANTED
+                      ) {
+                          requestPermissions(
+                              arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                              REQ_POST_NOTIFICATIONS
+                          )
+                      }
+                  }
+              }
+
+              private fun resolveAudioIntent(intent: Intent?): Map<String, String>? {
+                  if (intent?.action != Intent.ACTION_VIEW) return null
+                  val uri: Uri = intent.data ?: return null
+                  return try {
+                      if (uri.scheme == "file") {
+                          val path = uri.path ?: return null
+                          mapOf("path" to path, "title" to File(path).name)
+                      } else {
+                          val displayName = queryDisplayName(uri) ?: "external_track.mp3"
+                          val safeName = displayName.replace(Regex("[^a-zA-Z0-9._\\\\-\\\\p{L} ]"), "_")
+                          val outDir = File(cacheDir, "external_audio").apply { mkdirs() }
+                          val outFile = File(outDir, safeName)
+                          contentResolver.openInputStream(uri)?.use { input ->
+                              outFile.outputStream().use { output -> input.copyTo(output) }
+                          } ?: return null
+                          mapOf("path" to outFile.absolutePath, "title" to displayName)
+                      }
+                  } catch (_: Exception) {
+                      null
+                  }
+              }
+
+              private fun queryDisplayName(uri: Uri): String? {
+                  return try {
+                      contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                          ?.use { cursor ->
+                              if (cursor.moveToFirst()) cursor.getString(0) else null
+                          }
+                  } catch (_: Exception) {
+                      null
+                  }
+              }
+          }
+          '''.replace("\n          ", "\n"),
+              encoding="utf-8",
+          )
           PY
 
       - name: Install Flutter dependencies
