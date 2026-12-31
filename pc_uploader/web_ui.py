@@ -35,7 +35,7 @@ if str(UPLOADER_DIR) not in sys.path:
 
 from catalog import Catalog, now_iso  # noqa: E402
 from config import check_ffmpeg, load_settings  # noqa: E402
-from downloader import Downloader, detect_source  # noqa: E402
+from downloader import ChapterInfo, DownloadedTrack, Downloader, detect_source  # noqa: E402
 from drive_client import DriveClient, get_credentials  # noqa: E402
 
 log = logging.getLogger("web_ui")
@@ -57,7 +57,7 @@ _downloader: Downloader | None = None
 class UploadJob:
     id: str
     url: str
-    status: str = "queued"  # queued | expanding | downloading | uploading | done | skipped | error
+    status: str = "queued"  # queued | expanding | downloading | splitting | uploading | done | skipped | error
     message: str = "Đang chờ xử lý..."
     title: str = ""
     artist: str = ""
@@ -197,9 +197,167 @@ def _process_upload_job(job: UploadJob) -> None:
         _update_job(job, status="error", message=str(exc))
 
 
+def _process_chapter_upload_job(
+    job: UploadJob,
+    chapters: list[ChapterInfo],
+    playlist_name: str | None = None,
+) -> None:
+    try:
+        settings, drive, catalog = _ensure_initialized()
+        check_ffmpeg(settings)
+        assert _downloader is not None
+
+        if detect_source(job.url) is None:
+            _update_job(
+                job,
+                status="error",
+                message="Chỉ hỗ trợ link YouTube, TikTok hoặc SoundCloud.",
+            )
+            return
+
+        pending: list[ChapterInfo] = []
+        existing_song_ids: list[str] = []
+        skipped_count = 0
+        with _state_lock:
+            for ch in chapters:
+                if ch.song_id and catalog.has(ch.song_id):
+                    skipped_count += 1
+                    existing_song_ids.append(ch.song_id)
+                else:
+                    pending.append(ch)
+
+        clean_playlist = (playlist_name or "").strip() or None
+        playlist_id: str | None = None
+        if clean_playlist and existing_song_ids:
+            with _state_lock:
+                pl = catalog.find_or_create_playlist(clean_playlist)
+                playlist_id = pl["id"]
+                for sid in existing_song_ids:
+                    catalog.set_playlist_song(playlist_id, sid, True)
+                catalog.save()
+
+        if not pending:
+            msg = "Tất cả các bài đã chọn đều đã có sẵn trong kho nhạc."
+            if clean_playlist:
+                msg += f" Đã cập nhật playlist '{clean_playlist}'."
+            _update_job(job, status="skipped", message=msg)
+            return
+
+        added_count = 0
+        last_title = ""
+        last_artist = ""
+
+        def _on_progress(stage: str, msg: str) -> None:
+            _update_job(job, status=stage, message=msg)
+
+        def _on_track(track: DownloadedTrack, pos: int, total: int) -> None:
+            nonlocal added_count, skipped_count, last_title, last_artist, playlist_id
+            last_title = track.title
+            last_artist = track.artist
+            with _state_lock:
+                if catalog.has(track.song_id):
+                    skipped_count += 1
+                    if clean_playlist:
+                        if playlist_id is None:
+                            playlist_id = catalog.find_or_create_playlist(clean_playlist)["id"]
+                        catalog.set_playlist_song(playlist_id, track.song_id, True)
+                        catalog.save()
+                    return
+
+            _update_job(
+                job,
+                status="uploading",
+                title=track.title,
+                artist=track.artist,
+                message=f"[{pos}/{total}] Đang upload '{track.drive_name}' lên Google Drive...",
+            )
+            with _state_lock:
+                uploaded = drive.upload_audio(
+                    track.path,
+                    track.drive_name,
+                    app_properties={
+                        "apex_id": track.song_id,
+                        "source": track.source,
+                    },
+                )
+                catalog.add(
+                    {
+                        "id": track.song_id,
+                        "title": track.title,
+                        "artist": track.artist,
+                        "duration": track.duration,
+                        "source": track.source,
+                        "source_url": track.source_url,
+                        "thumbnail_url": track.thumbnail_url,
+                        "drive_file_id": uploaded["id"],
+                        "file_name": uploaded.get("name", track.drive_name),
+                        "size": int(uploaded["size"])
+                        if uploaded.get("size")
+                        else track.path.stat().st_size,
+                    }
+                )
+                if clean_playlist:
+                    if playlist_id is None:
+                        playlist_id = catalog.find_or_create_playlist(clean_playlist)["id"]
+                    catalog.set_playlist_song(playlist_id, track.song_id, True)
+                catalog.save()
+                added_count += 1
+
+        _downloader.download_chapters(
+            job.url,
+            pending,
+            on_progress=_on_progress,
+            on_track=_on_track,
+        )
+
+        if added_count > 0:
+            msg = (
+                f"Tách bài hoàn tất! Đã thêm {added_count} bài"
+                + (f" (bỏ qua {skipped_count} bài trùng)" if skipped_count else "")
+                + (f" vào playlist '{clean_playlist}'" if clean_playlist else "")
+            )
+            _update_job(
+                job,
+                status="done",
+                title=last_title,
+                artist=last_artist,
+                message=msg,
+            )
+        else:
+            _update_job(
+                job,
+                status="skipped",
+                title=last_title,
+                artist=last_artist,
+                message="Các bài đã chọn đều đã có sẵn trong kho nhạc.",
+            )
+    except Exception as exc:
+        log.exception("Chapter upload job failed for %s", job.url)
+        _update_job(job, status="error", message=str(exc))
+
+
 # ------------------------------------------------------------------ models
 class UploadRequest(BaseModel):
     urls: str
+
+
+class InspectRequest(BaseModel):
+    url: str
+
+
+class ChapterSelection(BaseModel):
+    index: int
+    title: str
+    artist: str = ""
+    start_time: float
+    end_time: float | None = None
+    song_id: str = ""
+
+
+class ChapterUploadRequest(BaseModel):
+    url: str
+    chapters: list[ChapterSelection]
+    playlist_name: str | None = None
 
 
 class SongMetadataUpdate(BaseModel):
@@ -329,6 +487,105 @@ def start_upload(req: UploadRequest) -> dict[str, Any]:
         created.append(asdict(job))
 
     return {"jobs": created}
+
+
+@app.post("/api/inspect")
+def inspect_url(req: InspectRequest) -> dict[str, Any]:
+    """Phân tích 1 link để kiểm tra xem có Phân cảnh (Chapters) / tracklist hay không."""
+    url = req.url.strip()
+    if not url:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập link nhạc.")
+    if detect_source(url) is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Chỉ hỗ trợ link YouTube, TikTok hoặc SoundCloud.",
+        )
+
+    try:
+        _, _, catalog = _ensure_initialized()
+        assert _downloader is not None
+        info = _downloader.inspect(url)
+        with _state_lock:
+            already_exists = bool(info.song_id and catalog.has(info.song_id))
+            chapters_payload = [
+                {
+                    "index": ch.index,
+                    "song_id": ch.song_id,
+                    "title": ch.title,
+                    "artist": ch.artist,
+                    "start_time": ch.start_time,
+                    "end_time": ch.end_time,
+                    "duration": ch.duration,
+                    "already_exists": catalog.has(ch.song_id),
+                }
+                for ch in info.chapters
+            ]
+        return {
+            "url": info.url,
+            "source": info.source,
+            "is_playlist": info.is_playlist,
+            "song_id": info.song_id,
+            "title": info.title,
+            "artist": info.artist,
+            "duration": info.duration,
+            "thumbnail_url": info.thumbnail_url,
+            "already_exists": already_exists,
+            "has_chapters": len(chapters_payload) >= 2,
+            "chapter_source": info.chapter_source,
+            "chapters": chapters_payload,
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        log.exception("Inspect failed for %s", url)
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/api/upload-chapters")
+def start_chapter_upload(req: ChapterUploadRequest) -> dict[str, Any]:
+    """Tải audio 1 lần rồi tách các phân cảnh đã chọn thành từng bài MP3 riêng và upload lên Drive."""
+    url = req.url.strip()
+    if not url:
+        raise HTTPException(status_code=400, detail="Thiếu link nguồn.")
+    if not req.chapters:
+        raise HTTPException(status_code=400, detail="Vui lòng chọn ít nhất 1 bài để tách.")
+
+    chapter_infos: list[ChapterInfo] = []
+    for ch in req.chapters:
+        if ch.start_time < 0:
+            raise HTTPException(status_code=400, detail="Thời điểm bắt đầu không hợp lệ.")
+        if ch.end_time is not None and ch.end_time <= ch.start_time:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Thời điểm kết thúc phải lớn hơn thời điểm bắt đầu ở bài '{ch.title}'.",
+            )
+        chapter_infos.append(
+            ChapterInfo(
+                index=ch.index,
+                title=ch.title.strip() or f"Track {ch.index:02d}",
+                artist=ch.artist.strip(),
+                start_time=ch.start_time,
+                end_time=ch.end_time,
+                song_id=ch.song_id.strip(),
+            )
+        )
+
+    job = UploadJob(
+        id=uuid.uuid4().hex[:10],
+        url=url,
+        message=f"Chuẩn bị tách {len(chapter_infos)} bài...",
+    )
+    with _jobs_lock:
+        _jobs.insert(0, job)
+        del _jobs[30:]
+
+    thread = threading.Thread(
+        target=_process_chapter_upload_job,
+        args=(job, chapter_infos, req.playlist_name),
+        daemon=True,
+    )
+    thread.start()
+    return {"jobs": [asdict(job)]}
 
 
 @app.get("/api/jobs")

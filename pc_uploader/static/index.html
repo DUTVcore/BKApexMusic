@@ -334,12 +334,21 @@
       letter-spacing: 0.4px;
       white-space: nowrap;
     }
-    .badge-queued, .badge-expanding, .badge-downloading, .badge-uploading {
+    .badge-queued, .badge-expanding, .badge-downloading, .badge-splitting, .badge-uploading {
       background: rgba(56, 189, 248, 0.16); color: var(--accent-2);
+    }
+    .badge-splitting {
+      background: rgba(168, 85, 247, 0.18); color: #c084fc;
     }
     .badge-done { background: rgba(16, 185, 129, 0.18); color: var(--accent); }
     .badge-skipped { background: rgba(250, 204, 21, 0.16); color: #facc15; }
     .badge-error { background: rgba(244, 63, 94, 0.18); color: var(--danger); }
+
+    .upload-hint {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
 
     /* Track List */
     .section-head {
@@ -689,6 +698,199 @@
       gap: 14px;
     }
 
+    .modal-card-lg {
+      max-width: 680px;
+      max-height: 90vh;
+      text-align: left;
+      padding: 20px 22px;
+      gap: 12px;
+    }
+
+    .chapter-head {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .chapter-head-thumb {
+      width: 64px;
+      height: 64px;
+      border-radius: 12px;
+      background: var(--bg-card);
+      overflow: hidden;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      font-size: 24px;
+      color: var(--accent);
+    }
+    .chapter-head-thumb img { width: 100%; height: 100%; object-fit: cover; }
+    .chapter-head-info { min-width: 0; flex: 1; }
+    .chapter-head-title {
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.3;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .chapter-head-sub {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 5px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .chapter-source-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(16, 185, 129, 0.16);
+      color: var(--accent);
+    }
+
+    .chapter-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .chapter-toolbar-btns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12px;
+      border-radius: 8px;
+    }
+
+    .chapter-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      max-height: 40vh;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .chapter-row {
+      display: grid;
+      grid-template-columns: 22px 92px 1fr 140px auto;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(23, 28, 43, 0.72);
+      border: 1px solid var(--border);
+      transition: border-color 0.15s, opacity 0.15s;
+    }
+    .chapter-row.unchecked { opacity: 0.55; }
+    .chapter-row:hover { border-color: rgba(16, 185, 129, 0.35); }
+    .chapter-row input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .chapter-time {
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent-2);
+      font-weight: 600;
+      line-height: 1.3;
+    }
+    .chapter-time span {
+      display: block;
+      font-size: 10.5px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+    .chapter-input {
+      width: 100%;
+      background: rgba(9, 11, 16, 0.65);
+      border: 1px solid transparent;
+      border-radius: 7px;
+      padding: 6px 8px;
+      color: var(--text-main);
+      font-size: 13px;
+      outline: none;
+    }
+    .chapter-input:hover { border-color: var(--border); }
+    .chapter-input:focus { border-color: var(--accent); background: rgba(9, 11, 16, 0.92); }
+    .chapter-input-artist { font-size: 12px; color: var(--text-muted); }
+    .chapter-input-artist:focus { color: var(--text-main); }
+
+    .chapter-exists-tag {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 7px;
+      border-radius: 999px;
+      background: rgba(250, 204, 21, 0.16);
+      color: #facc15;
+      white-space: nowrap;
+    }
+
+    .chapter-playlist-box {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      background: rgba(16, 185, 129, 0.08);
+      border: 1px solid rgba(16, 185, 129, 0.22);
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    .chapter-playlist-box label {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .chapter-playlist-box input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+    }
+    .chapter-playlist-box input[type="text"] {
+      flex: 1;
+      min-width: 180px;
+      background: rgba(9, 11, 16, 0.75);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      color: var(--text-main);
+      font-size: 13px;
+      outline: none;
+    }
+    .chapter-playlist-box input[type="text"]:focus { border-color: var(--accent); }
+
+    .chapter-footer {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 2px;
+    }
+
+    @media (max-width: 640px) {
+      .chapter-row {
+        grid-template-columns: 22px 1fr auto;
+      }
+      .chapter-time { grid-column: 2 / 4; }
+      .chapter-input-artist { grid-column: 2 / 4; }
+    }
+
     .qr-box {
       background: #fff;
       padding: 12px;
@@ -876,6 +1078,7 @@
             <textarea id="urlInput" rows="1" placeholder="Dán link nhạc vào đây (có thể dán nhiều link, mỗi dòng 1 link)..."></textarea>
             <button class="btn btn-primary" id="uploadBtn" onclick="submitUpload()">⬇ Tải & Upload</button>
           </div>
+          <div class="upload-hint">✂️ Mẹo: Dán 1 link video remix dài có <b>Phân cảnh (Chapters)</b> hoặc tracklist trong mô tả — app sẽ tự hiện danh sách để bạn tick chọn tách từng bài!</div>
           <div class="jobs-list" id="jobsList"></div>
         </section>
 
@@ -1006,6 +1209,47 @@
       <div style="display:flex; gap:8px;">
         <button class="btn btn-primary" style="flex:1;" onclick="copyLanUrl()">📋 Sao chép link</button>
         <button class="btn btn-ghost" onclick="closePhoneModal()">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Chapter Split Preview Modal -->
+  <div class="modal-backdrop" id="chapterModal" onclick="if(event.target===this) closeChapterModal()">
+    <div class="modal-card modal-card-lg">
+      <div class="chapter-head">
+        <div class="chapter-head-thumb" id="chThumb">♫</div>
+        <div class="chapter-head-info">
+          <div class="chapter-head-title" id="chVideoTitle">Phát hiện nhiều bài hát</div>
+          <div class="chapter-head-sub">
+            <span class="chapter-source-pill" id="chSourceBadge">✂️ Phân cảnh YouTube</span>
+            <span id="chVideoMeta"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="chapter-toolbar">
+        <div class="chapter-toolbar-btns">
+          <button class="btn btn-ghost btn-sm" onclick="selectChapters('all')">✓ Chọn tất cả</button>
+          <button class="btn btn-ghost btn-sm" onclick="selectChapters('missing')">✨ Chỉ bài chưa có</button>
+          <button class="btn btn-ghost btn-sm" onclick="selectChapters('none')">Bỏ chọn</button>
+        </div>
+        <span id="chSelectedSummary" style="font-size:12px; color:var(--text-muted); font-weight:600;">0 / 0 bài</span>
+      </div>
+
+      <div class="chapter-list" id="chapterList"></div>
+
+      <div class="chapter-playlist-box">
+        <label>
+          <input type="checkbox" id="chMakePlaylist" />
+          📂 Gom vào Playlist
+        </label>
+        <input type="text" id="chPlaylistName" placeholder="Tên playlist..." />
+      </div>
+
+      <div class="chapter-footer">
+        <button class="btn btn-primary" style="flex:1;" id="chSubmitBtn" onclick="submitSelectedChapters()">✂️ Tách & Upload</button>
+        <button class="btn btn-ghost" id="chWholeBtn" onclick="uploadWholeVideoInstead()">⬇ Tải nguyên 1 file</button>
+        <button class="btn btn-ghost" onclick="closeChapterModal()">Hủy</button>
       </div>
     </div>
   </div>
@@ -1568,27 +1812,212 @@
       }
     }
 
-    async function submitUpload() {
-      const input = document.getElementById('urlInput');
-      const urls = input.value.trim();
-      if (!urls) return showToast('Vui lòng dán link nhạc vào ô trước!');
-      const btn = document.getElementById('uploadBtn');
+    let chapterInspectState = null;
+
+    function fmtChapterTime(sec) {
+      if (sec == null || !isFinite(sec) || sec < 0) return 'hết';
+      const total = Math.floor(sec);
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = (total % 60).toString().padStart(2, '0');
+      return h > 0 ? `${h}:${m.toString().padStart(2, '0')}:${s}` : `${m}:${s}`;
+    }
+
+    function openChapterModal(data) {
+      chapterInspectState = {
+        url: data.url,
+        title: data.title || '',
+        artist: data.artist || '',
+        duration: data.duration,
+        thumbnail_url: data.thumbnail_url,
+        chapter_source: data.chapter_source,
+        chapters: (data.chapters || []).map(ch => ({
+          ...ch,
+          selected: !ch.already_exists,
+        })),
+      };
+
+      const thumbEl = document.getElementById('chThumb');
+      thumbEl.innerHTML = data.thumbnail_url
+        ? `<img src="${escapeHtml(data.thumbnail_url)}" alt="" />`
+        : '♫';
+      document.getElementById('chVideoTitle').textContent = data.title || data.url;
+      document.getElementById('chSourceBadge').textContent =
+        data.chapter_source === 'chapters' ? '✂️ Phân cảnh YouTube' : '📝 Tracklist từ mô tả';
+
+      const parts = [];
+      if (data.artist) parts.push(data.artist);
+      if (data.duration) parts.push(`Tổng ${fmtChapterTime(data.duration)}`);
+      parts.push(`${chapterInspectState.chapters.length} bài phát hiện được`);
+      document.getElementById('chVideoMeta').textContent = parts.join(' • ');
+
+      document.getElementById('chMakePlaylist').checked = false;
+      document.getElementById('chPlaylistName').value = (data.title || '').slice(0, 80);
+
+      renderChapterRows();
+      document.getElementById('chapterModal').classList.add('open');
+    }
+
+    function closeChapterModal() {
+      chapterInspectState = null;
+      document.getElementById('chapterModal').classList.remove('open');
+    }
+
+    function renderChapterRows() {
+      if (!chapterInspectState) return;
+      const listEl = document.getElementById('chapterList');
+      listEl.innerHTML = chapterInspectState.chapters.map((ch, idx) => {
+        const rangeText = `${fmtChapterTime(ch.start_time)} → ${fmtChapterTime(ch.end_time)}`;
+        const durText = ch.duration ? `(${fmtChapterTime(ch.duration)})` : '';
+        return `
+          <div class="chapter-row ${ch.selected ? '' : 'unchecked'}" data-ch-idx="${idx}">
+            <input type="checkbox" ${ch.selected ? 'checked' : ''} onchange="toggleChapterRow(${idx}, this.checked)" />
+            <div class="chapter-time">${rangeText}<span>${durText}</span></div>
+            <input class="chapter-input" type="text" value="${escapeHtml(ch.title)}" placeholder="Tên bài hát..." oninput="updateChapterField(${idx}, 'title', this.value)" />
+            <input class="chapter-input chapter-input-artist" type="text" value="${escapeHtml(ch.artist)}" placeholder="Nghệ sĩ..." oninput="updateChapterField(${idx}, 'artist', this.value)" />
+            ${ch.already_exists ? '<span class="chapter-exists-tag">Đã có</span>' : '<span></span>'}
+          </div>
+        `;
+      }).join('');
+      updateChapterSummary();
+    }
+
+    function toggleChapterRow(idx, checked) {
+      if (!chapterInspectState || !chapterInspectState.chapters[idx]) return;
+      chapterInspectState.chapters[idx].selected = checked;
+      const row = document.querySelector(`.chapter-row[data-ch-idx="${idx}"]`);
+      if (row) row.classList.toggle('unchecked', !checked);
+      updateChapterSummary();
+    }
+
+    function updateChapterField(idx, field, val) {
+      if (!chapterInspectState || !chapterInspectState.chapters[idx]) return;
+      chapterInspectState.chapters[idx][field] = val;
+    }
+
+    function selectChapters(mode) {
+      if (!chapterInspectState) return;
+      chapterInspectState.chapters.forEach(ch => {
+        if (mode === 'all') ch.selected = true;
+        else if (mode === 'none') ch.selected = false;
+        else if (mode === 'missing') ch.selected = !ch.already_exists;
+      });
+      renderChapterRows();
+    }
+
+    function updateChapterSummary() {
+      if (!chapterInspectState) return;
+      const total = chapterInspectState.chapters.length;
+      const selected = chapterInspectState.chapters.filter(c => c.selected).length;
+      document.getElementById('chSelectedSummary').textContent = `${selected} / ${total} bài đã chọn`;
+      const btn = document.getElementById('chSubmitBtn');
+      btn.disabled = selected === 0;
+      btn.textContent = selected > 0 ? `✂️ Tách & Upload (${selected} bài)` : '✂️ Chọn ít nhất 1 bài';
+    }
+
+    async function enqueueStandardUpload(urls) {
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ urls }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Lỗi tạo tác vụ');
+      document.getElementById('urlInput').value = '';
+      showToast(`Đã thêm ${data.jobs.length} link vào hàng đợi tải!`);
+      pollJobs();
+    }
+
+    async function submitSelectedChapters() {
+      if (!chapterInspectState) return;
+      const chosen = chapterInspectState.chapters
+        .filter(c => c.selected)
+        .map(c => ({
+          index: c.index,
+          title: (c.title || '').trim() || `Track ${c.index}`,
+          artist: (c.artist || '').trim(),
+          start_time: c.start_time,
+          end_time: c.end_time,
+          song_id: c.song_id || '',
+        }));
+      if (!chosen.length) {
+        return showToast('Vui lòng tick chọn ít nhất 1 bài để tách!');
+      }
+
+      const makePl = document.getElementById('chMakePlaylist').checked;
+      const plName = makePl ? document.getElementById('chPlaylistName').value.trim() : null;
+      const btn = document.getElementById('chSubmitBtn');
       btn.disabled = true;
       try {
-        const res = await fetch('/api/upload', {
+        const res = await fetch('/api/upload-chapters', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ urls }),
+          body: JSON.stringify({
+            url: chapterInspectState.url,
+            chapters: chosen,
+            playlist_name: plName || null,
+          }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'Lỗi tạo tác vụ');
-        input.value = '';
-        showToast(`Đã thêm ${data.jobs.length} link vào hàng đợi tải!`);
+        if (!res.ok) throw new Error(data.detail || 'Lỗi tạo tác vụ tách bài');
+        document.getElementById('urlInput').value = '';
+        closeChapterModal();
+        showToast(`Đang tải & tách ${chosen.length} bài lên Google Drive!`);
         pollJobs();
       } catch (err) {
         showToast('Lỗi: ' + err.message);
       } finally {
         btn.disabled = false;
+      }
+    }
+
+    async function uploadWholeVideoInstead() {
+      if (!chapterInspectState) return;
+      const url = chapterInspectState.url;
+      const btn = document.getElementById('chWholeBtn');
+      btn.disabled = true;
+      try {
+        closeChapterModal();
+        await enqueueStandardUpload(url);
+      } catch (err) {
+        showToast('Lỗi: ' + err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function submitUpload() {
+      const input = document.getElementById('urlInput');
+      const raw = input.value.trim();
+      if (!raw) return showToast('Vui lòng dán link nhạc vào ô trước!');
+      const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      const btn = document.getElementById('uploadBtn');
+      const origLabel = btn.textContent;
+      btn.disabled = true;
+      try {
+        // Nếu dán 1 link duy nhất -> kiểm tra nhanh xem có Phân cảnh (Chapters) / tracklist không
+        if (lines.length === 1) {
+          btn.textContent = '🔍 Đang kiểm tra...';
+          const inspectRes = await fetch('/api/inspect', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: lines[0] }),
+          });
+          const inspectData = await inspectRes.json();
+          if (!inspectRes.ok) {
+            throw new Error(inspectData.detail || 'Không phân tích được link');
+          }
+          if (inspectData.has_chapters && (inspectData.chapters || []).length >= 2) {
+            openChapterModal(inspectData);
+            return;
+          }
+        }
+        await enqueueStandardUpload(raw);
+      } catch (err) {
+        showToast('Lỗi: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origLabel;
       }
     }
 
@@ -1613,13 +2042,15 @@
           </div>
         `).join('');
 
-        const doneCount = jobs.filter(j => j.status === 'done').length;
+        const doneCount = jobs.filter(j => j.status === 'done' || j.status === 'skipped').length;
         if (doneCount > lastDoneCount) {
           lastDoneCount = doneCount;
           loadSongs(false);
         }
 
-        const hasActive = jobs.some(j => ['queued', 'expanding', 'downloading', 'uploading'].includes(j.status));
+        const hasActive = jobs.some(j =>
+          ['queued', 'expanding', 'downloading', 'splitting', 'uploading'].includes(j.status)
+        );
         clearTimeout(pollTimer);
         if (hasActive) {
           pollTimer = setTimeout(pollJobs, 1800);

@@ -219,6 +219,98 @@ def cmd_run(settings: Settings, args: argparse.Namespace) -> int:
             log.info("▶ %s", url)
 
             errors: list[str] = []
+
+            if getattr(args, "split_chapters", False):
+                try:
+                    info = downloader.inspect(url)
+                except Exception as exc:  # noqa: BLE001
+                    total_err += 1
+                    errors.append(str(exc))
+                    log.error("  ✗ Không phân tích được link: %s", exc)
+                    if failures.record(url, errors[-1]):
+                        log.error("  Link lỗi %d lần, chuyển sang failed_links.txt", MAX_ATTEMPTS)
+                        remove_from_queue(settings.queue_path, url)
+                    else:
+                        log.info("  Giữ link trong hàng đợi để thử lại lần sau")
+                    continue
+
+                if not info.is_playlist and len(info.chapters) >= 2:
+                    log.info(
+                        "  ✂ Phát hiện %d bài (%s) trong '%s'",
+                        len(info.chapters),
+                        "Phân cảnh YouTube" if info.chapter_source == "chapters" else "mô tả",
+                        info.title,
+                    )
+                    pending = []
+                    playlist_id: str | None = None
+                    playlist_name = (getattr(args, "playlist", None) or "").strip() or None
+                    for ch in info.chapters:
+                        if catalog.has(ch.song_id):
+                            total_skip += 1
+                            log.info("  = Đã có trong kho, bỏ qua: %s", ch.title)
+                            if playlist_name:
+                                if playlist_id is None:
+                                    playlist_id = catalog.find_or_create_playlist(playlist_name)["id"]
+                                catalog.set_playlist_song(playlist_id, ch.song_id, True)
+                        else:
+                            pending.append(ch)
+                    if playlist_id is not None and not pending:
+                        catalog.save()
+
+                    if pending:
+                        def _upload_split_track(track, pos: int, total: int) -> None:
+                            nonlocal total_new, total_skip, playlist_id
+                            if catalog.has(track.song_id):
+                                total_skip += 1
+                                log.info("  = [%d/%d] Đã có, bỏ qua: %s", pos, total, track.drive_name)
+                                return
+                            uploaded = drive.upload_audio(
+                                track.path,
+                                track.drive_name,
+                                app_properties={"apex_id": track.song_id, "source": track.source},
+                            )
+                            catalog.add({
+                                "id": track.song_id,
+                                "title": track.title,
+                                "artist": track.artist,
+                                "duration": track.duration,
+                                "source": track.source,
+                                "source_url": track.source_url,
+                                "thumbnail_url": track.thumbnail_url,
+                                "drive_file_id": uploaded["id"],
+                                "file_name": uploaded.get("name", track.drive_name),
+                                "size": int(uploaded["size"]) if uploaded.get("size") else None,
+                            })
+                            if playlist_name:
+                                if playlist_id is None:
+                                    playlist_id = catalog.find_or_create_playlist(playlist_name)["id"]
+                                catalog.set_playlist_song(playlist_id, track.song_id, True)
+                            catalog.save()
+                            total_new += 1
+                            log.info("  ✓ [%d/%d] %s", pos, total, track.drive_name)
+
+                        try:
+                            downloader.download_chapters(
+                                info.url,
+                                pending,
+                                on_track=_upload_split_track,
+                            )
+                        except Exception as exc:  # noqa: BLE001
+                            total_err += 1
+                            errors.append(str(exc))
+                            log.error("  ✗ Lỗi tách bài %s: %s", url, exc)
+
+                    if errors:
+                        if failures.record(url, errors[-1]):
+                            log.error("  Link lỗi %d lần, chuyển sang failed_links.txt", MAX_ATTEMPTS)
+                            remove_from_queue(settings.queue_path, url)
+                        else:
+                            log.info("  Giữ link trong hàng đợi để thử lại lần sau")
+                    else:
+                        failures.clear(url)
+                        remove_from_queue(settings.queue_path, url)
+                    continue
+
             try:
                 refs = downloader.expand(url)
             except Exception as exc:  # noqa: BLE001 - yt-dlp ném nhiều loại lỗi
@@ -301,6 +393,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("urls", nargs="*", help="link bổ sung (sẽ được thêm vào hàng đợi)")
     p_run.add_argument("--auto", action="store_true",
                        help="chế độ chạy ngầm: không mở trình duyệt đăng nhập")
+    p_run.add_argument("--split-chapters", action="store_true",
+                       help="tự động tách từng bài nếu video có Phân cảnh (Chapters) / tracklist mô tả")
+    p_run.add_argument("--playlist", default=None,
+                       help="tên playlist để gom các bài tách được (dùng kèm --split-chapters)")
 
     sub.add_parser("sync", help="đồng bộ catalog.json với file thực tế trên Drive")
     sub.add_parser("list", help="liệt kê bài hát trong kho")

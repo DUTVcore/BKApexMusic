@@ -60,17 +60,19 @@ MP3_QUALITY=320
 ```powershell
 venv\Scripts\python.exe uploader.py login                  # đăng nhập Google lần đầu
 venv\Scripts\python.exe uploader.py run <link1> <link2>    # convert + upload ngay
+venv\Scripts\python.exe uploader.py run --split-chapters <link_remix> --playlist "Nhạc Remix"  # tự tách bài theo Phân cảnh / mô tả
 venv\Scripts\python.exe uploader.py add <link>             # chỉ thêm vào hàng đợi
 venv\Scripts\python.exe uploader.py run                    # xử lý toàn bộ hàng đợi
 venv\Scripts\python.exe uploader.py sync                   # đồng bộ catalog với Drive
 venv\Scripts\python.exe uploader.py list                   # xem kho nhạc
 ```
 
-Hoặc double-click `run_uploader.bat`.
+Hoặc double-click `run_uploader.bat` / `run_ui.bat` (Web UI):
 
+- **Tự động tách bài (YouTube Chapters / Tracklist mô tả)**: Khi dán 1 link video remix dài trên Web UI, app tự quét Phân cảnh (hoặc timestamp trong mô tả) và hiện popup xem trước để tick chọn bài muốn tách, sửa tên/nghệ sĩ, và tùy chọn gom vào 1 playlist. Trên CLI dùng cờ `--split-chapters` (kèm `--playlist "<tên>"` nếu muốn).
 - Hàng đợi: `data/links_queue.txt` (mỗi dòng 1 link, dòng bắt đầu bằng `#` bị bỏ qua).
 - Hỗ trợ cả link **playlist YouTube, album/set SoundCloud** – tự tách từng bài.
-- Bài đã có trong kho sẽ tự bỏ qua (chống trùng theo ID video).
+- Bài đã có trong kho sẽ tự bỏ qua (chống trùng theo ID video / từng phân cảnh).
 - Link lỗi được thử lại ở lần chạy sau; lỗi 3 lần sẽ chuyển sang `data/failed_links.txt`.
 - Tự kéo thả file `.mp3` lên folder Drive bằng tay? Chạy `sync` để đưa vào catalog.
 - Log: `data/uploader.log`.

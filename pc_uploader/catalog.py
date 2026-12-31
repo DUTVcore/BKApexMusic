@@ -117,6 +117,15 @@ class Catalog:
         self.playlists.append(pl)
         return pl
 
+    def find_or_create_playlist(self, name: str) -> dict[str, Any]:
+        clean = name.strip()
+        if not clean:
+            raise ValueError("Tên playlist không được để trống.")
+        for pl in self.playlists:
+            if (pl.get("name") or "").strip().lower() == clean.lower():
+                return pl
+        return self.create_playlist(clean)
+
     def delete_playlist(self, playlist_id: str) -> bool:
         before = len(self.playlists)
         self.playlists = [p for p in self.playlists if p.get("id") != playlist_id]
