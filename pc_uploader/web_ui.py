@@ -35,8 +35,17 @@ if str(UPLOADER_DIR) not in sys.path:
 
 from catalog import Catalog, now_iso  # noqa: E402
 from config import check_ffmpeg, load_settings  # noqa: E402
-from downloader import ChapterInfo, DownloadedTrack, Downloader, detect_source  # noqa: E402
+from downloader import (  # noqa: E402
+    ChapterInfo,
+    DownloadedTrack,
+    Downloader,
+    detect_source,
+    make_chapter_song_id,
+    parse_description_chapters,
+)
 from drive_client import DriveClient, get_credentials  # noqa: E402
+
+APP_VERSION = "1.2.1"
 
 log = logging.getLogger("web_ui")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -360,6 +369,13 @@ class ChapterUploadRequest(BaseModel):
     playlist_name: str | None = None
 
 
+class TracklistParseRequest(BaseModel):
+    text: str
+    duration: float | None = None
+    base_song_id: str = ""
+    artist: str = ""
+
+
 class SongMetadataUpdate(BaseModel):
     title: str | None = None
     artist: str | None = None
@@ -386,14 +402,17 @@ def _detect_lan_ip() -> str:
 
 _server_port: int = 8787
 
+_NO_CACHE_HEADERS = {
+    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
+
 
 # ------------------------------------------------------------------ routes
 @app.get("/")
 def index() -> FileResponse:
-    return FileResponse(
-        STATIC_DIR / "index.html",
-        headers={"Cache-Control": "no-store, max-age=0"},
-    )
+    return FileResponse(STATIC_DIR / "index.html", headers=_NO_CACHE_HEADERS)
 
 
 @app.get("/manifest.json")
@@ -403,7 +422,11 @@ def pwa_manifest() -> FileResponse:
 
 @app.get("/sw.js")
 def pwa_sw() -> FileResponse:
-    return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript")
+    return FileResponse(
+        STATIC_DIR / "sw.js",
+        media_type="application/javascript",
+        headers=_NO_CACHE_HEADERS,
+    )
 
 
 @app.get("/icon.svg")
@@ -424,12 +447,13 @@ def server_info() -> dict[str, Any]:
         "port": _server_port,
         "lan_url": f"http://{lan_ip}:{_server_port}",
         "local_url": f"http://127.0.0.1:{_server_port}",
+        "version": APP_VERSION,
     }
 
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"ok": True}
+    return {"ok": True, "version": APP_VERSION, "features": ["chapters_v2"]}
 
 
 @app.get("/api/songs")
@@ -542,6 +566,42 @@ def inspect_url(req: InspectRequest) -> dict[str, Any]:
     except Exception as exc:
         log.exception("Inspect failed for %s", url)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/api/parse-tracklist")
+def parse_tracklist_api(req: TracklistParseRequest) -> dict[str, Any]:
+    """Parse đoạn text chứa timestamp (0:00 Tên bài...) do người dùng tự dán vào modal."""
+    rows = parse_description_chapters(req.text, req.duration)
+    if len(rows) < 2:
+        raise HTTPException(
+            status_code=400,
+            detail="Cần ít nhất 2 mốc thời gian tăng dần (ví dụ: '0:00 Bài 1' trên mỗi dòng).",
+        )
+    base_id = req.base_song_id.strip() or "manual"
+    artist = req.artist.strip()
+    try:
+        _, _, catalog = _ensure_initialized()
+    except Exception:
+        catalog = None
+
+    chapters_payload = []
+    with _state_lock:
+        for idx, (start_f, end_f, title) in enumerate(rows, 1):
+            sid = make_chapter_song_id(base_id, idx)
+            dur = int(round(end_f - start_f)) if end_f is not None and end_f > start_f else None
+            chapters_payload.append(
+                {
+                    "index": idx,
+                    "song_id": sid,
+                    "title": title,
+                    "artist": artist,
+                    "start_time": start_f,
+                    "end_time": end_f,
+                    "duration": dur,
+                    "already_exists": bool(catalog and catalog.has(sid)),
+                }
+            )
+    return {"chapters": chapters_payload}
 
 
 @app.post("/api/upload-chapters")
@@ -750,9 +810,14 @@ def main() -> None:
     lan_ip = _detect_lan_ip()
     local_url = f"http://127.0.0.1:{args.port}"
     lan_url = f"http://{lan_ip}:{args.port}"
-    log.info("Khởi động BKApexMusic UI tại %s (Điện thoại cùng Wi-Fi: %s)", local_url, lan_url)
+    log.info(
+        "Khởi động BKApexMusic UI v%s tại %s (Điện thoại cùng Wi-Fi: %s)",
+        APP_VERSION,
+        local_url,
+        lan_url,
+    )
     if not args.no_browser:
-        threading.Timer(1.2, lambda: webbrowser.open(local_url)).start()
+        threading.Timer(1.2, lambda: webbrowser.open(f"{local_url}/?v={APP_VERSION}")).start()
 
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
 

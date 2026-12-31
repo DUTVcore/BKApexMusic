@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import shutil
@@ -11,8 +12,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
+import requests
 from mutagen.easyid3 import EasyID3
 from mutagen.id3 import APIC, ID3, ID3NoHeaderError, TALB, TIT2, TPE1
 from yt_dlp import YoutubeDL
@@ -33,7 +35,14 @@ _INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
 _TIMESTAMP_RE = re.compile(r"(?<!\d)(\d{1,2}:\d{2}(?::\d{2})?)(?!\d)")
 _LEADING_INDEX_RE = re.compile(r"^\s*(?:#?\d{1,3}[\.\)\-:]|\(\d{1,3}\)|\[\d{1,3}\])\s*")
-_EDGE_JUNK_RE = re.compile(r"^[\s\-–—|•·:,\[\]\(\)/\\]+|[\s\-–—|•·:,\[\]\(\)/\\]+$")
+_EDGE_JUNK_RE = re.compile(
+    r"^[\s\-–—|•·:,\[\]\(\)/\\►▶➤➜➔🎵🎶🎧🔥✨⭐★☆♦]+|[\s\-–—|•·:,\[\]\(\)/\\►▶➤➜➔🎵🎶🎧🔥✨⭐★☆♦]+$"
+)
+_YT_VID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_YT_INITIAL_DATA_RE = re.compile(
+    r"(?:var\s+ytInitialData|window\[\"ytInitialData\"\])\s*=\s*(\{.+?\})\s*;\s*(?:</script>|var\s)",
+    re.DOTALL,
+)
 
 MIN_CHAPTER_SECONDS = 3.0
 
@@ -43,6 +52,24 @@ def detect_source(url: str) -> str | None:
     for source, hosts in SOURCE_HOSTS.items():
         if any(host == h or host.endswith("." + h) for h in hosts):
             return source
+    return None
+
+
+def extract_youtube_video_id(url: str) -> str | None:
+    """Trích xuất video ID 11 ký tự nếu URL trỏ tới 1 video YouTube (kể cả kèm &list=RD...)."""
+    parsed = urlparse(url.strip())
+    host = (parsed.hostname or "").lower()
+    if host == "youtu.be" or host.endswith(".youtu.be"):
+        seg = parsed.path.strip("/").split("/")[0]
+        return seg if _YT_VID_RE.match(seg) else None
+    if any(host == h or host.endswith("." + h) for h in ("youtube.com", "music.youtube.com")):
+        path = parsed.path.rstrip("/")
+        if path == "/watch":
+            vid = (parse_qs(parsed.query).get("v") or [""])[0]
+            return vid if _YT_VID_RE.match(vid) else None
+        parts = [p for p in path.split("/") if p]
+        if len(parts) >= 2 and parts[0] in ("shorts", "live", "embed", "v"):
+            return parts[1] if _YT_VID_RE.match(parts[1]) else None
     return None
 
 
@@ -85,7 +112,7 @@ def parse_timestamp(ts: str) -> float | None:
 def clean_chapter_title(raw: str, fallback_index: int) -> str:
     """Làm sạch tên phân cảnh (bỏ số thứ tự đầu dòng và ký tự ngăn cách thừa)."""
     text = re.sub(r"\s+", " ", raw).strip()
-    # Bỏ ký tự ngăn cách ở hai đầu, lặp 2 lượt để xử lý dạng "1. - Tên bài"
+    # Bỏ ký tự ngăn cách ở hai đầu, lặp 2 lượt để xử lý dạng "🎵 1. - Tên bài"
     for _ in range(2):
         text = _EDGE_JUNK_RE.sub("", text).strip()
         text = _LEADING_INDEX_RE.sub("", text).strip()
@@ -93,47 +120,25 @@ def clean_chapter_title(raw: str, fallback_index: int) -> str:
     return text or f"Track {fallback_index:02d}"
 
 
-def parse_description_chapters(
-    description: str,
+def _finalize_chapter_tuples(
+    candidates: list[tuple[float, str]],
     total_duration: float | None = None,
 ) -> list[tuple[float, float | None, str]]:
-    """Tự động parse tracklist có timestamp từ phần mô tả video.
-
-    Hỗ trợ các kiểu phổ biến:
-        0:00 Thương Nhau Đến Thế
-        03:28 - Trả Cho Anh
-        1. [09:18] Mashup Tình Ta 2 Ngã
-        00:00 - 03:28 Thương Nhau Đến Thế
-        Thương Nhau Đến Thế 03:28
-    """
-    if not description:
-        return []
-
-    raw_candidates: list[tuple[float, str]] = []
-    for line in description.splitlines():
-        cleaned_line = _URL_RE.sub(" ", line).strip()
-        if not cleaned_line:
-            continue
-        matches = list(_TIMESTAMP_RE.finditer(cleaned_line))
-        if not matches:
-            continue
-        start_sec = parse_timestamp(matches[0].group(1))
-        if start_sec is None:
+    """Từ danh sách (start_sec, raw_title) chọn dãy tăng dần dài nhất và tính end_sec."""
+    filtered: list[tuple[float, str]] = []
+    for start_sec, raw_title in candidates:
+        if start_sec < 0:
             continue
         if total_duration is not None and start_sec >= max(0.0, total_duration - MIN_CHAPTER_SECONDS):
             continue
+        filtered.append((start_sec, raw_title))
 
-        # Xóa tất cả timestamp trên dòng (hỗ trợ cả dạng range "0:00 - 3:28 Tên bài")
-        title_part = _TIMESTAMP_RE.sub(" ", cleaned_line)
-        raw_candidates.append((start_sec, title_part))
-
-    if len(raw_candidates) < 2:
+    if len(filtered) < 2:
         return []
 
-    # Chọn chuỗi dài nhất có timestamp tăng dần chặt (tránh dính timestamp lẻ không liên quan)
     best_run: list[tuple[float, str]] = []
     current_run: list[tuple[float, str]] = []
-    for item in raw_candidates:
+    for item in filtered:
         if not current_run or item[0] > current_run[-1][0]:
             current_run.append(item)
         else:
@@ -162,6 +167,195 @@ def parse_description_chapters(
         result.append((start_sec, end_sec, title))
 
     return result if len(result) >= 2 else []
+
+
+def parse_description_chapters(
+    description: str,
+    total_duration: float | None = None,
+) -> list[tuple[float, float | None, str]]:
+    """Tự động parse tracklist có timestamp từ phần mô tả hoặc bình luận ghim.
+
+    Hỗ trợ các kiểu phổ biến:
+        0:00 Thương Nhau Đến Thế
+        03:28 - Trả Cho Anh
+        1. [09:18] Mashup Tình Ta 2 Ngã
+        00:00 - 03:28 Thương Nhau Đến Thế
+        Thương Nhau Đến Thế 03:28
+    """
+    if not description:
+        return []
+
+    raw_candidates: list[tuple[float, str]] = []
+    for line in description.splitlines():
+        cleaned_line = _URL_RE.sub(" ", line).strip()
+        if not cleaned_line:
+            continue
+        matches = list(_TIMESTAMP_RE.finditer(cleaned_line))
+        if not matches:
+            continue
+        start_sec = parse_timestamp(matches[0].group(1))
+        if start_sec is None:
+            continue
+
+        # Xóa tất cả timestamp trên dòng (hỗ trợ cả dạng range "0:00 - 3:28 Tên bài")
+        title_part = _TIMESTAMP_RE.sub(" ", cleaned_line)
+        raw_candidates.append((start_sec, title_part))
+
+    return _finalize_chapter_tuples(raw_candidates, total_duration)
+
+
+def _yt_text(node: Any) -> str:
+    """Lấy text từ cấu trúc Text của YouTube InnerTube (simpleText / runs / content)."""
+    if isinstance(node, str):
+        return node.strip()
+    if not isinstance(node, dict):
+        return ""
+    if isinstance(node.get("simpleText"), str):
+        return node["simpleText"].strip()
+    if isinstance(node.get("content"), str):
+        return node["content"].strip()
+    runs = node.get("runs")
+    if isinstance(runs, list):
+        return "".join(str(r.get("text") or "") for r in runs if isinstance(r, dict)).strip()
+    return ""
+
+
+def extract_chapters_from_yt_initial_data(
+    data: Any,
+    total_duration: float | None = None,
+) -> list[tuple[float, float | None, str]]:
+    """Quét trực tiếp ytInitialData để bắt mọi kiểu Phân cảnh YouTube (thủ công, AI auto-chapters, ViewModel)."""
+    if not isinstance(data, dict):
+        return []
+
+    player_bar_items: list[tuple[float, str]] = []
+    panel_lists: list[list[tuple[float, str]]] = []
+    entity_lists: list[list[tuple[float, str]]] = []
+    descriptions: list[str] = []
+
+    def _walk(obj: Any) -> None:
+        if isinstance(obj, dict):
+            if "chapterRenderer" in obj and isinstance(obj["chapterRenderer"], dict):
+                cr = obj["chapterRenderer"]
+                ms = cr.get("timeRangeStartMillis")
+                title = _yt_text(cr.get("title"))
+                if ms is not None and title:
+                    try:
+                        player_bar_items.append((float(ms) / 1000.0, title))
+                    except (TypeError, ValueError):
+                        pass
+
+            if "macroMarkersListRenderer" in obj and isinstance(obj["macroMarkersListRenderer"], dict):
+                contents = obj["macroMarkersListRenderer"].get("contents")
+                if isinstance(contents, list):
+                    items: list[tuple[float, str]] = []
+                    for entry in contents:
+                        if not isinstance(entry, dict):
+                            continue
+                        item = entry.get("macroMarkersListItemRenderer")
+                        if not isinstance(item, dict):
+                            continue
+                        title = _yt_text(item.get("title"))
+                        ts_text = _yt_text(item.get("timeDescription"))
+                        sec = parse_timestamp(ts_text) if ts_text else None
+                        if sec is None:
+                            raw_sec = (
+                                ((item.get("onTap") or {}).get("watchEndpoint") or {}).get("startTimeSeconds")
+                            )
+                            if raw_sec is not None:
+                                try:
+                                    sec = float(raw_sec)
+                                except (TypeError, ValueError):
+                                    sec = None
+                        if sec is not None and title:
+                            items.append((sec, title))
+                    if len(items) >= 2:
+                        panel_lists.append(items)
+
+            if "macroMarkersListEntity" in obj and isinstance(obj["macroMarkersListEntity"], dict):
+                ml = obj["macroMarkersListEntity"].get("markersList")
+                if isinstance(ml, dict) and ml.get("markerType") != "MARKER_TYPE_HEATMAP":
+                    markers = ml.get("markers")
+                    if isinstance(markers, list):
+                        e_items: list[tuple[float, str]] = []
+                        for mk in markers:
+                            if not isinstance(mk, dict):
+                                continue
+                            title = _yt_text(mk.get("title"))
+                            ms = mk.get("startMillis")
+                            if title and ms is not None:
+                                try:
+                                    e_items.append((float(ms) / 1000.0, title))
+                                except (TypeError, ValueError):
+                                    pass
+                        if len(e_items) >= 2:
+                            entity_lists.append(e_items)
+
+            attr_desc = obj.get("attributedDescriptionBodyText") or obj.get("attributedDescription")
+            if isinstance(attr_desc, dict) and isinstance(attr_desc.get("content"), str):
+                descriptions.append(attr_desc["content"])
+
+            for v in obj.values():
+                if isinstance(v, (dict, list)):
+                    _walk(v)
+        elif isinstance(obj, list):
+            for el in obj:
+                if isinstance(el, (dict, list)):
+                    _walk(el)
+
+    _walk(data)
+
+    if len(player_bar_items) >= 2:
+        res = _finalize_chapter_tuples(player_bar_items, total_duration)
+        if len(res) >= 2:
+            return res
+
+    for p_items in panel_lists:
+        res = _finalize_chapter_tuples(p_items, total_duration)
+        if len(res) >= 2:
+            return res
+
+    for e_items in entity_lists:
+        res = _finalize_chapter_tuples(e_items, total_duration)
+        if len(res) >= 2:
+            return res
+
+    for desc in descriptions:
+        res = parse_description_chapters(desc, total_duration)
+        if len(res) >= 2:
+            return res
+
+    return []
+
+
+def _fetch_youtube_watch_chapters_fallback(
+    video_id: str,
+    total_duration: float | None = None,
+) -> list[tuple[float, float | None, str]]:
+    """Tải nhanh HTML trang watch của YouTube để trích xuất Phân cảnh từ ytInitialData khi yt-dlp bỏ sót."""
+    try:
+        resp = requests.get(
+            f"https://www.youtube.com/watch?v={video_id}&hl=vi",
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                ),
+                "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
+            },
+            cookies={"CONSENT": "YES+cb.20210328-17-p0.en+FX+999"},
+            timeout=12,
+        )
+        if resp.status_code != 200 or not resp.text:
+            return []
+        m = _YT_INITIAL_DATA_RE.search(resp.text)
+        if not m:
+            return []
+        data = json.loads(m.group(1))
+        return extract_chapters_from_yt_initial_data(data, total_duration)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("Fallback ytInitialData cho %s không lấy được: %s", video_id, exc)
+        return []
 
 
 @dataclass
@@ -196,7 +390,25 @@ class InspectResult:
     duration: int | None
     thumbnail_url: str | None
     chapters: list[ChapterInfo]
-    chapter_source: str = "none"  # "chapters" | "description" | "none"
+    chapter_source: str = "none"  # "chapters" | "description" | "comment" | "none"
+
+
+def _tuples_to_chapter_infos(
+    rows: list[tuple[float, float | None, str]],
+    base_song_id: str,
+    default_artist: str,
+) -> list[ChapterInfo]:
+    return [
+        ChapterInfo(
+            index=idx,
+            title=title,
+            artist=default_artist,
+            start_time=start_f,
+            end_time=end_f,
+            song_id=make_chapter_song_id(base_song_id, idx),
+        )
+        for idx, (start_f, end_f, title) in enumerate(rows, 1)
+    ]
 
 
 def extract_chapters_from_info(
@@ -204,7 +416,7 @@ def extract_chapters_from_info(
     base_song_id: str,
     default_artist: str,
 ) -> tuple[list[ChapterInfo], str]:
-    """Trích danh sách phân cảnh từ metadata yt-dlp (ưu tiên YouTube Chapters, fallback mô tả)."""
+    """Trích danh sách phân cảnh từ metadata yt-dlp (ưu tiên YouTube Chapters, fallback mô tả & bình luận)."""
     total_duration_raw = info.get("duration")
     total_duration = float(total_duration_raw) if total_duration_raw else None
 
@@ -238,18 +450,23 @@ def extract_chapters_from_info(
 
     desc_rows = parse_description_chapters(str(info.get("description") or ""), total_duration)
     if len(desc_rows) >= 2:
-        parsed_desc = [
-            ChapterInfo(
-                index=idx,
-                title=title,
-                artist=default_artist,
-                start_time=start_f,
-                end_time=end_f,
-                song_id=make_chapter_song_id(base_song_id, idx),
-            )
-            for idx, (start_f, end_f, title) in enumerate(desc_rows, 1)
-        ]
-        return parsed_desc, "description"
+        return _tuples_to_chapter_infos(desc_rows, base_song_id, default_artist), "description"
+
+    comments = info.get("comments") or []
+    if isinstance(comments, list) and comments:
+        # Ưu tiên bình luận được ghim / thả tim bởi chủ kênh trước
+        sorted_comments = sorted(
+            (c for c in comments if isinstance(c, dict)),
+            key=lambda c: (
+                not bool(c.get("is_pinned")),
+                not bool(c.get("is_favorited")),
+                -(int(c.get("like_count") or 0)),
+            ),
+        )
+        for c in sorted_comments:
+            c_rows = parse_description_chapters(str(c.get("text") or ""), total_duration)
+            if len(c_rows) >= 2:
+                return _tuples_to_chapter_infos(c_rows, base_song_id, default_artist), "comment"
 
     return [], "none"
 
@@ -368,14 +585,17 @@ class Downloader:
 
     # ------------------------------------------------------------ inspecting
     def inspect(self, url: str) -> InspectResult:
-        """Phân tích metadata và danh sách phân cảnh (Chapters / mô tả) mà không tải audio."""
+        """Phân tích metadata và danh sách phân cảnh (Chapters / mô tả / bình luận ghim) mà không tải audio."""
+        yt_vid = extract_youtube_video_id(url)
+        target_url = f"https://www.youtube.com/watch?v={yt_vid}" if yt_vid else url
+
         opts = self._base_opts() | {
             "extract_flat": "in_playlist",
             "skip_download": True,
             "ignore_no_formats_error": True,
         }
         with YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=False)
+            info = ydl.extract_info(target_url, download=False)
 
         source = (info.get("extractor_key") or "").lower() or detect_source(url) or "other"
         is_playlist = info.get("_type") == "playlist" or "entries" in info
@@ -394,9 +614,26 @@ class Downloader:
             )
 
         title, artist = _pick_title_artist(info, source)
-        base_song_id = make_song_id(info.get("extractor_key"), info.get("id")) or f"url:{url}"
+        media_id = info.get("id") or yt_vid
+        base_song_id = make_song_id(info.get("extractor_key") or ("youtube" if yt_vid else None), media_id) or f"url:{target_url}"
         chapters, chapter_source = extract_chapters_from_info(info, base_song_id, artist)
         duration = info.get("duration")
+        total_duration = float(duration) if duration else None
+
+        # Fallback 1: Quét trực tiếp ytInitialData trên trang watch YouTube (bắt AI Auto-Chapters & ViewModel mới)
+        if len(chapters) < 2 and (yt_vid or (source == "youtube" and media_id)):
+            vid_to_check = yt_vid or str(media_id)
+            yt_rows = _fetch_youtube_watch_chapters_fallback(vid_to_check, total_duration)
+            if len(yt_rows) >= 2:
+                chapters = _tuples_to_chapter_infos(yt_rows, base_song_id, artist)
+                chapter_source = "chapters"
+
+        # Fallback 2: Nhiều kênh nhạc Remix Việt Nam ghim tracklist ở bình luận đầu tiên thay vì mô tả
+        if len(chapters) < 2 and (yt_vid or source == "youtube"):
+            c_rows = self._fetch_youtube_comment_chapters(target_url, total_duration)
+            if len(c_rows) >= 2:
+                chapters = _tuples_to_chapter_infos(c_rows, base_song_id, artist)
+                chapter_source = "comment"
 
         log.info(
             "Inspect '%s' (%s): phát hiện %d phân cảnh (nguồn: %s)",
@@ -407,7 +644,7 @@ class Downloader:
         )
 
         return InspectResult(
-            url=info.get("webpage_url") or url,
+            url=info.get("webpage_url") or target_url,
             source=source,
             is_playlist=False,
             song_id=base_song_id,
@@ -418,6 +655,45 @@ class Downloader:
             chapters=chapters,
             chapter_source=chapter_source,
         )
+
+    def _fetch_youtube_comment_chapters(
+        self,
+        url: str,
+        total_duration: float | None,
+    ) -> list[tuple[float, float | None, str]]:
+        """Đọc nhanh top 15 bình luận (ưu tiên bình luận ghim) để tìm tracklist timestamp."""
+        opts = self._base_opts() | {
+            "skip_download": True,
+            "ignore_no_formats_error": True,
+            "getcomments": True,
+            "extractor_args": {
+                "youtube": {
+                    "max_comments": ["15", "15", "0", "0"],
+                    "comment_sort": ["top"],
+                }
+            },
+        }
+        try:
+            with YoutubeDL(opts) as ydl:
+                c_info = ydl.extract_info(url, download=False)
+            comments = c_info.get("comments") or []
+            if not isinstance(comments, list):
+                return []
+            sorted_comments = sorted(
+                (c for c in comments if isinstance(c, dict)),
+                key=lambda c: (
+                    not bool(c.get("is_pinned")),
+                    not bool(c.get("is_favorited")),
+                    -(int(c.get("like_count") or 0)),
+                ),
+            )
+            for c in sorted_comments:
+                rows = parse_description_chapters(str(c.get("text") or ""), total_duration)
+                if len(rows) >= 2:
+                    return rows
+        except Exception as exc:  # noqa: BLE001
+            log.debug("Không đọc được bình luận cho %s: %s", url, exc)
+        return []
 
     # ------------------------------------------------------------ expanding
     def expand(self, url: str) -> list[TrackRef]:
@@ -511,6 +787,9 @@ class Downloader:
         if not chapters:
             return []
 
+        yt_vid = extract_youtube_video_id(url)
+        target_url = f"https://www.youtube.com/watch?v={yt_vid}" if yt_vid else url
+
         ffmpeg_bin = resolve_ffmpeg_bin(self.settings)
         work_dir = self.settings.tmp_dir / uuid.uuid4().hex
         work_dir.mkdir(parents=True)
@@ -526,7 +805,7 @@ class Downloader:
                 on_progress("downloading", "Đang tải audio gốc từ nguồn để tách bài...")
 
             with YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(url, download=True)
+                info = ydl.extract_info(target_url, download=True)
 
             source_audio = self._find_source_audio(info, work_dir)
             cover_bytes, cover_mime = self._prepare_cover_art(work_dir, ffmpeg_bin)

@@ -178,6 +178,44 @@
       border: 1px solid var(--border);
     }
     .btn-ghost:hover { background: #28314b; }
+    .btn-ghost:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-split {
+      background: linear-gradient(135deg, rgba(168, 85, 247, 0.24), rgba(56, 189, 248, 0.2));
+      color: #e9d5ff;
+      border: 1px solid rgba(192, 132, 252, 0.42);
+    }
+    .btn-split:hover {
+      background: linear-gradient(135deg, rgba(168, 85, 247, 0.36), rgba(56, 189, 248, 0.3));
+      transform: translateY(-1px);
+    }
+    .btn-split:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    .manual-tracklist-box {
+      display: none;
+      flex-direction: column;
+      gap: 7px;
+      padding: 10px 12px;
+      background: rgba(9, 11, 16, 0.72);
+      border: 1px dashed rgba(56, 189, 248, 0.38);
+      border-radius: 10px;
+    }
+    .manual-tracklist-box.open { display: flex; }
+    .manual-tracklist-box textarea {
+      width: 100%;
+      min-height: 92px;
+      max-height: 160px;
+      resize: vertical;
+      background: rgba(17, 21, 32, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      color: var(--text-main);
+      font-family: Consolas, monospace;
+      font-size: 12.5px;
+      outline: none;
+    }
+    .manual-tracklist-box textarea:focus { border-color: var(--accent-2); }
 
     /* Main Content */
     .main {
@@ -1076,9 +1114,10 @@
           <h2>⚡ Tải nhạc từ YouTube / TikTok / SoundCloud → Google Drive</h2>
           <div class="upload-row">
             <textarea id="urlInput" rows="1" placeholder="Dán link nhạc vào đây (có thể dán nhiều link, mỗi dòng 1 link)..."></textarea>
+            <button class="btn btn-split" id="splitBtn" title="Quét Phân cảnh / Tracklist để tách video dài thành từng bài lẻ" onclick="submitSplitOnly()">✂️ Tách bài</button>
             <button class="btn btn-primary" id="uploadBtn" onclick="submitUpload()">⬇ Tải & Upload</button>
           </div>
-          <div class="upload-hint">✂️ Mẹo: Dán 1 link video remix dài có <b>Phân cảnh (Chapters)</b> hoặc tracklist trong mô tả — app sẽ tự hiện danh sách để bạn tick chọn tách từng bài!</div>
+          <div class="upload-hint">✂️ Mẹo: Với video remix dài, bấm <b>✂️ Tách bài</b> (hoặc <b>⬇ Tải & Upload</b>) để tự quét Phân cảnh / mô tả / bình luận ghim và tick chọn bài muốn lấy!</div>
           <div class="jobs-list" id="jobsList"></div>
         </section>
 
@@ -1232,8 +1271,20 @@
           <button class="btn btn-ghost btn-sm" onclick="selectChapters('all')">✓ Chọn tất cả</button>
           <button class="btn btn-ghost btn-sm" onclick="selectChapters('missing')">✨ Chỉ bài chưa có</button>
           <button class="btn btn-ghost btn-sm" onclick="selectChapters('none')">Bỏ chọn</button>
+          <button class="btn btn-ghost btn-sm" onclick="toggleManualTracklistBox()">📋 Dán Tracklist</button>
         </div>
         <span id="chSelectedSummary" style="font-size:12px; color:var(--text-muted); font-weight:600;">0 / 0 bài</span>
+      </div>
+
+      <div class="manual-tracklist-box" id="manualTracklistBox">
+        <div style="font-size:12px; color:var(--text-muted);">
+          Dán danh sách mốc thời gian (mỗi dòng 1 bài, ví dụ: <code>0:00 Thương Nhau Đến Thế</code>):
+        </div>
+        <textarea id="manualTracklistInput" placeholder="0:00 Thương Nhau Đến Thế&#10;3:28 Trả Cho Anh&#10;9:18 Mashup Tình Ta 2 Ngã"></textarea>
+        <div style="display:flex; justify-content:flex-end; gap:6px;">
+          <button class="btn btn-ghost btn-sm" onclick="toggleManualTracklistBox(false)">Đóng</button>
+          <button class="btn btn-primary btn-sm" onclick="applyManualTracklist()">✨ Áp dụng Tracklist</button>
+        </div>
       </div>
 
       <div class="chapter-list" id="chapterList"></div>
@@ -1780,7 +1831,12 @@
     });
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      navigator.serviceWorker.register('/sw.js').then(reg => reg.update()).catch(() => {});
+      if ('caches' in window) {
+        caches.keys().then(keys => {
+          keys.filter(k => k !== 'bkapexmusic-shell-v4').forEach(k => caches.delete(k));
+        }).catch(() => {});
+      }
     }
 
     volumeBar.addEventListener('input', () => {
@@ -1823,14 +1879,23 @@
       return h > 0 ? `${h}:${m.toString().padStart(2, '0')}:${s}` : `${m}:${s}`;
     }
 
+    function _chapterSourceLabel(src) {
+      if (src === 'chapters') return '✂️ Phân cảnh YouTube';
+      if (src === 'description') return '📝 Tracklist từ mô tả';
+      if (src === 'comment') return '💬 Tracklist bình luận ghim';
+      if (src === 'manual') return '📋 Tracklist tự dán';
+      return '📋 Chưa có mốc tự động — hãy dán Tracklist';
+    }
+
     function openChapterModal(data) {
       chapterInspectState = {
         url: data.url,
+        song_id: data.song_id || '',
         title: data.title || '',
         artist: data.artist || '',
         duration: data.duration,
         thumbnail_url: data.thumbnail_url,
-        chapter_source: data.chapter_source,
+        chapter_source: data.chapter_source || 'none',
         chapters: (data.chapters || []).map(ch => ({
           ...ch,
           selected: !ch.already_exists,
@@ -1842,20 +1907,67 @@
         ? `<img src="${escapeHtml(data.thumbnail_url)}" alt="" />`
         : '♫';
       document.getElementById('chVideoTitle').textContent = data.title || data.url;
-      document.getElementById('chSourceBadge').textContent =
-        data.chapter_source === 'chapters' ? '✂️ Phân cảnh YouTube' : '📝 Tracklist từ mô tả';
+      document.getElementById('chSourceBadge').textContent = _chapterSourceLabel(chapterInspectState.chapter_source);
 
-      const parts = [];
-      if (data.artist) parts.push(data.artist);
-      if (data.duration) parts.push(`Tổng ${fmtChapterTime(data.duration)}`);
-      parts.push(`${chapterInspectState.chapters.length} bài phát hiện được`);
-      document.getElementById('chVideoMeta').textContent = parts.join(' • ');
+      _refreshChapterHeaderMeta();
 
       document.getElementById('chMakePlaylist').checked = false;
       document.getElementById('chPlaylistName').value = (data.title || '').slice(0, 80);
+      document.getElementById('manualTracklistInput').value = '';
+      toggleManualTracklistBox(chapterInspectState.chapters.length < 2);
 
       renderChapterRows();
       document.getElementById('chapterModal').classList.add('open');
+    }
+
+    function _refreshChapterHeaderMeta() {
+      if (!chapterInspectState) return;
+      const parts = [];
+      if (chapterInspectState.artist) parts.push(chapterInspectState.artist);
+      if (chapterInspectState.duration) parts.push(`Tổng ${fmtChapterTime(chapterInspectState.duration)}`);
+      parts.push(`${chapterInspectState.chapters.length} bài`);
+      document.getElementById('chVideoMeta').textContent = parts.join(' • ');
+      document.getElementById('chSourceBadge').textContent = _chapterSourceLabel(chapterInspectState.chapter_source);
+    }
+
+    function toggleManualTracklistBox(forceOpen) {
+      const box = document.getElementById('manualTracklistBox');
+      const open = typeof forceOpen === 'boolean' ? forceOpen : !box.classList.contains('open');
+      box.classList.toggle('open', open);
+      if (open) {
+        setTimeout(() => document.getElementById('manualTracklistInput').focus(), 40);
+      }
+    }
+
+    async function applyManualTracklist() {
+      if (!chapterInspectState) return;
+      const text = document.getElementById('manualTracklistInput').value.trim();
+      if (!text) return showToast('Vui lòng dán danh sách mốc thời gian trước!');
+      try {
+        const res = await fetch('/api/parse-tracklist', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text,
+            duration: chapterInspectState.duration || null,
+            base_song_id: chapterInspectState.song_id || '',
+            artist: chapterInspectState.artist || '',
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Không đọc được tracklist');
+        chapterInspectState.chapters = (data.chapters || []).map(ch => ({
+          ...ch,
+          selected: !ch.already_exists,
+        }));
+        chapterInspectState.chapter_source = 'manual';
+        _refreshChapterHeaderMeta();
+        toggleManualTracklistBox(false);
+        renderChapterRows();
+        showToast(`Đã nhận diện ${chapterInspectState.chapters.length} bài từ Tracklist!`);
+      } catch (err) {
+        showToast('Lỗi: ' + err.message);
+      }
     }
 
     function closeChapterModal() {
@@ -1866,6 +1978,11 @@
     function renderChapterRows() {
       if (!chapterInspectState) return;
       const listEl = document.getElementById('chapterList');
+      if (!chapterInspectState.chapters.length) {
+        listEl.innerHTML = `<div style="padding:16px 10px; font-size:12.5px; color:var(--text-muted); text-align:center;">Video này chưa có Phân cảnh tự động. Hãy dán danh sách mốc thời gian (0:00 Tên bài...) vào ô phía trên rồi bấm <b>✨ Áp dụng Tracklist</b>!</div>`;
+        updateChapterSummary();
+        return;
+      }
       listEl.innerHTML = chapterInspectState.chapters.map((ch, idx) => {
         const rangeText = `${fmtChapterTime(ch.start_time)} → ${fmtChapterTime(ch.end_time)}`;
         const durText = ch.duration ? `(${fmtChapterTime(ch.duration)})` : '';
@@ -1986,14 +2103,47 @@
       }
     }
 
+    async function submitSplitOnly() {
+      const input = document.getElementById('urlInput');
+      const raw = input.value.trim();
+      if (!raw) return showToast('Vui lòng dán link video remix cần tách bài vào ô trước!');
+      const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      const splitBtn = document.getElementById('splitBtn');
+      const uploadBtn = document.getElementById('uploadBtn');
+      const origLabel = splitBtn.textContent;
+      splitBtn.disabled = true;
+      uploadBtn.disabled = true;
+      splitBtn.textContent = '🔍 Đang quét bài...';
+      try {
+        const inspectRes = await fetch('/api/inspect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: lines[0] }),
+        });
+        const inspectData = await inspectRes.json();
+        if (!inspectRes.ok) {
+          throw new Error(inspectData.detail || 'Không phân tích được link');
+        }
+        openChapterModal(inspectData);
+      } catch (err) {
+        showToast('Lỗi: ' + err.message);
+      } finally {
+        splitBtn.disabled = false;
+        uploadBtn.disabled = false;
+        splitBtn.textContent = origLabel;
+      }
+    }
+
     async function submitUpload() {
       const input = document.getElementById('urlInput');
       const raw = input.value.trim();
       if (!raw) return showToast('Vui lòng dán link nhạc vào ô trước!');
       const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
       const btn = document.getElementById('uploadBtn');
+      const splitBtn = document.getElementById('splitBtn');
       const origLabel = btn.textContent;
       btn.disabled = true;
+      splitBtn.disabled = true;
       try {
         // Nếu dán 1 link duy nhất -> kiểm tra nhanh xem có Phân cảnh (Chapters) / tracklist không
         if (lines.length === 1) {
@@ -2017,6 +2167,7 @@
         showToast('Lỗi: ' + err.message);
       } finally {
         btn.disabled = false;
+        splitBtn.disabled = false;
         btn.textContent = origLabel;
       }
     }

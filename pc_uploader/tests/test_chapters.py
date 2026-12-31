@@ -365,3 +365,157 @@ def test_cli_parser_split_chapters_flags():
     assert args.split_chapters is True
     assert args.playlist == "Nhạc Remix"
     assert args.urls == ["https://youtu.be/abc123"]
+
+
+def test_extract_youtube_video_id_with_radio_mix_and_playlist():
+    from downloader import extract_youtube_video_id
+
+    assert (
+        extract_youtube_video_id(
+            "https://www.youtube.com/watch?v=SbZD9f_vqVk&list=RDSbZD9f_vqVk&start_radio=1"
+        )
+        == "SbZD9f_vqVk"
+    )
+    assert extract_youtube_video_id("https://youtu.be/SbZD9f_vqVk?si=12345") == "SbZD9f_vqVk"
+    assert extract_youtube_video_id("https://www.youtube.com/playlist?list=PL1234567890") is None
+
+
+def test_extract_chapters_from_yt_initial_data_auto_chapters_and_entities():
+    from downloader import extract_chapters_from_yt_initial_data
+
+    # 1. AI Auto-Chapters panel (item đầu là macroMarkersInfoItemRenderer)
+    yt_data = {
+        "engagementPanels": [
+            {
+                "engagementPanelSectionListRenderer": {
+                    "panelIdentifier": "engagement-panel-macro-markers-auto-chapters",
+                    "content": {
+                        "macroMarkersListRenderer": {
+                            "contents": [
+                                {"macroMarkersInfoItemRenderer": {"infoText": {"simpleText": "Auto"}}},
+                                {
+                                    "macroMarkersListItemRenderer": {
+                                        "title": {"simpleText": "🎵 01. Thương Nhau Đến Thế"},
+                                        "timeDescription": {"simpleText": "0:00"},
+                                    }
+                                },
+                                {
+                                    "macroMarkersListItemRenderer": {
+                                        "title": {"runs": [{"text": "Trả Cho Anh x Hai Người Hai Hướng"}]},
+                                        "timeDescription": {"simpleText": "3:28"},
+                                    }
+                                },
+                            ]
+                        }
+                    },
+                }
+            }
+        ],
+        "frameworkUpdates": {
+            "entityBatchUpdate": {
+                "mutations": [
+                    {
+                        "payload": {
+                            "macroMarkersListEntity": {
+                                "markersList": {
+                                    "markerType": "MARKER_TYPE_HEATMAP",
+                                    "markers": [{"startMillis": "0"}, {"startMillis": "10000"}],
+                                }
+                            }
+                        }
+                    }
+                ]
+            }
+        },
+    }
+    rows = extract_chapters_from_yt_initial_data(yt_data, total_duration=558.0)
+    assert rows == [
+        (0.0, 208.0, "Thương Nhau Đến Thế"),
+        (208.0, 558.0, "Trả Cho Anh x Hai Người Hai Hướng"),
+    ]
+
+    # 2. macroMarkersListEntity MARKER_TYPE_CHAPTERS
+    entity_only = {
+        "frameworkUpdates": {
+            "entityBatchUpdate": {
+                "mutations": [
+                    {
+                        "payload": {
+                            "macroMarkersListEntity": {
+                                "markersList": {
+                                    "markerType": "MARKER_TYPE_CHAPTERS",
+                                    "markers": [
+                                        {"startMillis": "0", "title": {"simpleText": "Bài 1"}},
+                                        {"startMillis": "180000", "title": {"simpleText": "Bài 2"}},
+                                    ],
+                                }
+                            }
+                        }
+                    }
+                ]
+            }
+        }
+    }
+    assert extract_chapters_from_yt_initial_data(entity_only, total_duration=360.0) == [
+        (0.0, 180.0, "Bài 1"),
+        (180.0, 360.0, "Bài 2"),
+    ]
+
+
+def test_extract_chapters_from_pinned_comment_and_manual_parse_api(tmp_path: Path):
+    import web_ui
+    from fastapi.testclient import TestClient
+
+    info = {
+        "duration": 600,
+        "chapters": None,
+        "description": "Nhạc remix cực cháy!",
+        "comments": [
+            {"text": "Hay quá ad ơi 2:15", "like_count": 50, "is_pinned": False},
+            {
+                "text": "Tracklist cho ae:\n0:00 Thương Nhau Đến Thế\n3:28 Trả Cho Anh\n6:10 Thành Đô",
+                "like_count": 5,
+                "is_pinned": True,
+            },
+        ],
+    }
+    chapters, src = extract_chapters_from_info(info, "youtube:SbZD9f_vqVk", "ĐÓM REMIX")
+    assert src == "comment"
+    assert [c.title for c in chapters] == ["Thương Nhau Đến Thế", "Trả Cho Anh", "Thành Đô"]
+
+    fake_drive = _FakeDrive()
+    catalog = Catalog(fake_drive, tmp_path / "catalog.json")
+    catalog.add({
+        "id": "youtube:SbZD9f_vqVk:ch01",
+        "title": "Thương Nhau Đến Thế",
+        "artist": "ĐÓM REMIX",
+        "source": "youtube",
+        "drive_file_id": "d1",
+        "file_name": "a.mp3",
+    })
+    with (
+        patch.object(web_ui, "_drive", fake_drive),
+        patch.object(web_ui, "_catalog", catalog),
+        patch.object(web_ui, "_settings", object()),
+        patch.object(web_ui, "_downloader", object()),
+    ):
+        client = TestClient(web_ui.app)
+        health = client.get("/api/health").json()
+        assert "chapters_v2" in health["features"]
+
+        p_resp = client.post(
+            "/api/parse-tracklist",
+            json={
+                "text": "0:00 Thương Nhau Đến Thế\n3:28 Trả Cho Anh",
+                "duration": 500,
+                "base_song_id": "youtube:SbZD9f_vqVk",
+                "artist": "ĐÓM REMIX",
+            },
+        )
+        assert p_resp.status_code == 200
+        parsed = p_resp.json()["chapters"]
+        assert len(parsed) == 2
+        assert parsed[0]["already_exists"] is True
+        assert parsed[1]["already_exists"] is False
+        assert parsed[1]["duration"] == 292
+

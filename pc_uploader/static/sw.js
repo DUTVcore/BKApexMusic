@@ -1,5 +1,5 @@
-const CACHE_NAME = "bkapexmusic-shell-v3";
-const SHELL_ASSETS = ["/", "/manifest.json", "/logo.png"];
+const CACHE_NAME = "bkapexmusic-shell-v4";
+const SHELL_ASSETS = ["/manifest.json", "/logo.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -19,8 +19,12 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  // Không cache API hoặc audio stream
+  // Không bao giờ cache API, audio stream hoặc trang HTML chính (tránh kẹt UI cũ)
   if (url.pathname.startsWith("/api/")) return;
+  if (event.request.mode === "navigate" || url.pathname === "/") {
+    event.respondWith(fetch(event.request, { cache: "no-store" }));
+    return;
+  }
   event.respondWith(
     fetch(event.request).catch(() => caches.match(event.request))
   );
