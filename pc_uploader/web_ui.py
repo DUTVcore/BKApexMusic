@@ -390,7 +390,10 @@ _server_port: int = 8787
 # ------------------------------------------------------------------ routes
 @app.get("/")
 def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(
+        STATIC_DIR / "index.html",
+        headers={"Cache-Control": "no-store, max-age=0"},
+    )
 
 
 @app.get("/manifest.json")

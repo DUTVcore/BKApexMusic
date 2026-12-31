@@ -369,7 +369,11 @@ class Downloader:
     # ------------------------------------------------------------ inspecting
     def inspect(self, url: str) -> InspectResult:
         """Phân tích metadata và danh sách phân cảnh (Chapters / mô tả) mà không tải audio."""
-        opts = self._base_opts() | {"extract_flat": "in_playlist"}
+        opts = self._base_opts() | {
+            "extract_flat": "in_playlist",
+            "skip_download": True,
+            "ignore_no_formats_error": True,
+        }
         with YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
 
@@ -393,6 +397,14 @@ class Downloader:
         base_song_id = make_song_id(info.get("extractor_key"), info.get("id")) or f"url:{url}"
         chapters, chapter_source = extract_chapters_from_info(info, base_song_id, artist)
         duration = info.get("duration")
+
+        log.info(
+            "Inspect '%s' (%s): phát hiện %d phân cảnh (nguồn: %s)",
+            title,
+            base_song_id,
+            len(chapters),
+            chapter_source,
+        )
 
         return InspectResult(
             url=info.get("webpage_url") or url,
@@ -614,7 +626,14 @@ class Downloader:
             f"{audio_quality}k",
             str(out_mp3),
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
         if proc.returncode != 0 or not out_mp3.exists() or out_mp3.stat().st_size == 0:
             err = (proc.stderr or proc.stdout or "").strip()
             raise RuntimeError(f"FFmpeg cắt bài thất bại: {err or 'unknown error'}")
@@ -658,6 +677,8 @@ class Downloader:
             [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(thumb_file), str(jpg_path)],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if proc.returncode == 0 and jpg_path.exists() and jpg_path.stat().st_size > 0:

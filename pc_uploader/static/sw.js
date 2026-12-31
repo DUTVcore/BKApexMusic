@@ -1,4 +1,4 @@
-const CACHE_NAME = "bkapexmusic-shell-v2";
+const CACHE_NAME = "bkapexmusic-shell-v3";
 const SHELL_ASSETS = ["/", "/manifest.json", "/logo.png"];
 
 self.addEventListener("install", (event) => {
